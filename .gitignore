@@ -1,0 +1,33 @@
+# Xcode
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+*.xcuserstate
+ios/Config/Local.xcconfig
+
+# SwiftPM
+.build/
+.swiftpm/
+ios/Packages/*/.build/
+
+# macOS
+.DS_Store
+
+# Signing material: never commit
+*.p12
+*.mobileprovision
+*.cer
+*.p8
+
+# Agent working files (see AGENTS.md)
+.agents/scratch/
+.agents/artifacts/
+.agents/research/
+
+# Android (future)
+.gradle/
+build/
+local.properties
+*.iml
+.idea/

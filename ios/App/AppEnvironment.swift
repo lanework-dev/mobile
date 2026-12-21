@@ -4,36 +4,76 @@ import LaneworkPairing
 import LaneworkProtocol
 import LaneworkStore
 import LaneworkTransport
+import LocalAuthentication
 import UIKit
+
+/// What the composition root holds: the app model, the app lock, and the hook that ends the
+/// Face ID authorisation when the scene goes to the background.
+@MainActor
+struct AppServices {
+    let model: AppModel
+    let lock: AppLock
+    /// Forgets the authorised device key on every client and invalidates its `LAContext`.
+    let endAuthorization: @Sendable () async -> Void
+}
 
 /// Builds the real services: Keychain, the SwiftData store and the live client.
 @MainActor
 enum AppEnvironment {
-    static func makeModel() -> AppModel {
+    static func make() -> AppServices {
         #if DEBUG
-            if UITestEnvironment.isRequested { return UITestEnvironment.makeModel() }
+            if UITestEnvironment.isRequested {
+                return AppServices(
+                    model: UITestEnvironment.makeModel(), lock: .disabled(), endAuthorization: {})
+            }
         #endif
         let pinned = KeychainPinnedDesktopStore()
         let keys = KeychainDeviceKeyStore()
+        // Before anything reads the Keychain or creates the store: a new install forgets the pairing
+        // the Keychain kept from a deleted copy of the app. An upgrade never does.
+        FirstLaunchReset(hasEarlierData: { FirstLaunchReset.sandboxHasEarlierData() }).run {
+            try pinned.removeAll()
+            try keys.removeAll()
+        }
         let store = makeStore()
-        // One Face ID check per launch, shared by every desktop's client, so switching asks nothing.
+        let handoff = AuthorizationHandoff()
+        // One Face ID check, shared by every desktop's client, so switching asks nothing. It lasts
+        // until the app goes to the background. A check the app lock just passed is reused.
         let launchKey = LaunchKey {
-            guard let key = try await keys.authorizedKey(reason: "Connect to your Mac") else {
-                throw PairingError.keyUnavailable
-            }
+            guard
+                let key = try await keys.authorizedKey(
+                    reason: "Connect to your Mac", context: handoff.take()?.context)
+            else { throw PairingError.keyUnavailable }
             return key
         }
+        // Allow once lets a tool run on the Mac: it asks again right before it is signed.
+        let stepUp = LaunchSigner.StepUp(
+            willPrompt: { keys.storedProtection() == .secureEnclave },
+            authorize: {
+                guard let key = try await keys.authorizedKey(reason: "Allow this tool call on your Mac")
+                else { throw PairingError.keyUnavailable }
+                return key
+            })
+        let settings = AppLockSettings()
+        let lock = AppLock(
+            isRequired: { settings.requireFaceID },
+            authenticate: { await DeviceOwnerCheck.unlock(handoff: handoff) })
         let pairing = PairingModel(
             keyStore: keys, pinned: pinned, deviceName: UIDevice.current.name)
-        return AppModel(
+        let model = AppModel(
             pairing: pairing, pinned: pinned, wiper: store, freshness: StoreFreshness(store: store),
             cache: store,
             selection: UserDefaultsDesktopSelection(),
             makeConnection: { desktop in
-                let client = UUID()
-                return liveClient(
+                liveClient(
                     for: desktop, store: store,
-                    keyProvider: { try await launchKey.key(for: client) })
+                    signer: launchKey.signer(deviceId: desktop.deviceId ?? "", stepUp: stepUp))
+            })
+        return AppServices(
+            model: model, lock: lock,
+            endAuthorization: {
+                handoff.clear()
+                await launchKey.forget()
             })
     }
 
@@ -47,17 +87,24 @@ enum AppEnvironment {
         }
     }
 
-    /// `keyProvider` hands over the device key once per launch (the real one asks Face ID).
+    /// `keyProvider` hands over the device key (the UI test build: a software key, no prompt).
     nonisolated static func liveClient(
         for desktop: PinnedDesktop, store: LaneworkStore, keyProvider: @escaping LaunchSigner.Provider
+    ) -> LaneworkClient {
+        liveClient(
+            for: desktop, store: store,
+            signer: LaunchSigner(deviceId: desktop.deviceId ?? "", provider: keyProvider))
+    }
+
+    /// `signer` signs the tickets and command proofs; it asks Face ID as its provider decides.
+    nonisolated static func liveClient(
+        for desktop: PinnedDesktop, store: LaneworkStore, signer: LaunchSigner
     ) -> LaneworkClient {
         let deviceId = desktop.deviceId ?? ""
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         let configuration = TransportConfiguration(
             desktopId: desktop.desktopId, deviceId: deviceId, hosts: desktop.hosts, port: desktop.port,
             client: ClientInfo(app: "Lanework", build: build), capabilities: Capability.phone)
-        // One Face ID check per launch: every ticket and command proof reuses this authorised key.
-        let signer = LaunchSigner(deviceId: deviceId, provider: keyProvider)
         return LaneworkClient.live(
             configuration: configuration, pin: desktop.spkiPin, launchSigner: signer,
             commandSigner: { method, clientId, params in
@@ -66,22 +113,23 @@ enum AppEnvironment {
     }
 }
 
-/// The device key after the launch's one Face ID check, shared by every desktop's client. A client
-/// asks again only when it already got the key once (its signature failed, so the authorisation
-/// ran out): then the key is loaded anew, which prompts again. A cancelled check caches nothing.
-actor LaunchKey {
-    private let load: @Sendable () async throws -> any DeviceSigningKey
-    private var cached: (any DeviceSigningKey)?
-    private var served: Set<UUID> = []
-
-    init(load: @escaping @Sendable () async throws -> any DeviceSigningKey) { self.load = load }
-
-    func key(for client: UUID) async throws -> any DeviceSigningKey {
-        if let cached, served.insert(client).inserted { return cached }
-        let key = try await load()
-        cached = key
-        served.removeAll()
-        served.insert(client)
-        return key
+/// The check the app lock shows. A passed check is handed to the next key load, so connecting
+/// right after unlocking does not ask again.
+enum DeviceOwnerCheck {
+    static func unlock(handoff: AuthorizationHandoff) async -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            // No passcode on this phone: there is nothing to unlock with (and no enclave key either).
+            return (error as? LAError)?.code == .passcodeNotSet
+        }
+        do {
+            _ = try await context.evaluatePolicy(
+                .deviceOwnerAuthentication, localizedReason: "Unlock Lanework")
+            handoff.put(AuthorizationContext(context))
+            return true
+        } catch {
+            return false
+        }
     }
 }

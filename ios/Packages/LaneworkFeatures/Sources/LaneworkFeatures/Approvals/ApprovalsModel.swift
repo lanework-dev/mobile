@@ -31,10 +31,19 @@ public enum ApprovalNotice: Equatable, Sendable {
     }
 }
 
+/// Whether the live client asks Face ID right before it signs Allow once. `LaneworkClient` is the
+/// real one; a backend that does not conform never asks.
+public protocol AllowOnceStepUpReporting: Sendable {
+    var allowOnceAsksFaceID: Bool { get }
+}
+
+extension LaneworkClient: AllowOnceStepUpReporting {}
+
 /// The prompts that wait for an answer, and the answer itself: allow once or deny.
 ///
 /// An answer is sent at once or not at all (never queued). The Face ID check happens in the
-/// transport when it signs the command, once per launch.
+/// transport when it signs the command: Allow once asks again right before it is signed (when
+/// ``allowOnceAsksFaceID``); deny and question answers reuse the authorisation the connection has.
 @MainActor
 @Observable
 public final class ApprovalsModel {
@@ -54,6 +63,12 @@ public final class ApprovalsModel {
     public private(set) var answering: Set<String> = []
     /// A calm sentence per card for the last answer that did not go through.
     public private(set) var failures: [String: String] = [:]
+    /// Whether tapping Allow once shows a Face ID (or passcode) check. Read once: the device key
+    /// does not change kind while a desktop is attached.
+    public let allowOnceAsksFaceID: Bool
+    /// Cards whose Allow once passed a Face ID check that was actually shown (the answer was
+    /// signed after it). Only these may say "Confirmed with Face ID".
+    public private(set) var confirmedWithFaceID: Set<String> = []
 
     /// Called after the cards changed on their own (an event or a read), so the session list,
     /// whose rows say "Needs you", can read again too.
@@ -71,6 +86,7 @@ public final class ApprovalsModel {
 
     public init(backend: any ApprovalsBackend) {
         self.backend = backend
+        allowOnceAsksFaceID = (backend as? any AllowOnceStepUpReporting)?.allowOnceAsksFaceID ?? false
     }
 
     /// How many prompts wait.
@@ -108,6 +124,7 @@ public final class ApprovalsModel {
             cards = Self.ordered(fetched)
             attempts = attempts.filter { live.contains($0.key) }
             failures = failures.filter { live.contains($0.key) }
+            confirmedWithFaceID = confirmedWithFaceID.filter { live.contains($0) }
             phase = .loaded
             if changed { didChange?() }
         } catch {
@@ -187,11 +204,17 @@ public final class ApprovalsModel {
         let params = PermissionAnswerRequest(
             clientId: clientId, project: card.project, conversation: card.conversation,
             requestId: card.requestId, decision: decision, answers: answers)
+        // Only Allow once on a tool call steps up; a question's answers do not.
+        let stepsUp = allowOnceAsksFaceID && decision == .allowOnce && answers == nil
         do {
             try await backend.answer(params)
             remove(card.id, notice: noticeOnSuccess)
         } catch let body as ErrorBody where body.code == .gone {
             remove(card.id, notice: .answeredOnMac)
+        } catch let body as ErrorBody {
+            // The Mac read a signed answer, so the check was shown and passed.
+            if stepsUp { confirmedWithFaceID.insert(card.id) }
+            failures[card.id] = ApprovalsMessage.text(for: body)
         } catch {
             failures[card.id] = ApprovalsMessage.text(for: error)
         }
@@ -203,6 +226,7 @@ public final class ApprovalsModel {
         cards.removeAll { $0.id == id }
         attempts[id] = nil
         failures[id] = nil
+        confirmedWithFaceID.remove(id)
         if let notice { self.notice = notice }
         didChange?()
     }

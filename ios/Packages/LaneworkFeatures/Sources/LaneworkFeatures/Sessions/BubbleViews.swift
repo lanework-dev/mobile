@@ -164,7 +164,7 @@ private struct TurnRow: View {
         .contentShape(Rectangle())
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") {
-                UIPasteboard.general.string = envelope.body.isEmpty ? turn.text : envelope.body
+                SafePasteboard.copy(envelope.body.isEmpty ? turn.text : envelope.body)
             }
             if let tasks = row.tasksID {
                 Button(

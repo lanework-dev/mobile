@@ -27,6 +27,8 @@ public enum PairingFailure: Equatable, Sendable {
     case authenticationCancelled
     case keyUnavailable
     case saveFailed
+    /// The Macs this iPhone already knows could not be read, so a replacement could not be checked.
+    case savedDesktopsUnreadable
     case unexpectedAnswer
 
     public var message: String {
@@ -50,6 +52,8 @@ public enum PairingFailure: Equatable, Sendable {
         case .saveFailed:
             "Pairing worked but could not be saved on this iPhone. "
                 + "Remove the phone on your Mac and pair again."
+        case .savedDesktopsUnreadable:
+            "This iPhone could not read the Macs it already knows, so nothing was sent. Try again."
         case .unexpectedAnswer:
             "Your Mac sent an answer this app does not understand. Update both apps and try again."
         }
@@ -72,7 +76,8 @@ public enum PairingStep: Equatable, Sendable {
 /// (connect, show the SAS, wait for Allow, save).
 ///
 /// ```text
-/// idle -> scanning -> confirming -> pairing(connecting | allowingLocalNetwork | waitingForNetwork
+/// idle -> scanning -> confirming -> [replacing ->] pairing(connecting | allowingLocalNetwork
+///                                         | waitingForNetwork
 ///                                         | waitingForAllow) -> paired
 ///                          any step -> failed(reason)      cancel -> idle
 /// ```
@@ -84,6 +89,9 @@ public final class PairingModel {
         case scanning
         case failed(PairingFailure)
         case confirming(PairingAttempt)
+        /// The link names a desktop already saved, with another key or address. Nothing has been
+        /// sent; the person must confirm (`confirmReplacement`) or cancel.
+        case replacing(PairingAttempt, saved: PinnedDesktop, change: DesktopReplacement)
         case pairing(PairingAttempt, PairingStep)
         case paired(PinnedDesktop)
     }
@@ -155,10 +163,13 @@ public final class PairingModel {
         accept(pastedText)
     }
 
-    /// Drops a confirmation whose code is past its window.
+    /// Drops a confirmation (or a replacement warning) whose code is past its window.
     public func refreshExpiry() {
-        if case .confirming(let attempt) = phase, attempt.isExpired(at: now()) {
-            phase = .failed(.expiredLink)
+        switch phase {
+        case .confirming(let attempt), .replacing(let attempt, _, _):
+            if attempt.isExpired(at: now()) { phase = .failed(.expiredLink) }
+        default:
+            break
         }
     }
 
@@ -173,8 +184,24 @@ public final class PairingModel {
     /// Starts pairing with the desktop in the confirmed link. Does nothing in any other phase.
     public func connect() {
         guard case .confirming(let attempt) = phase else { return }
+        start(attempt, replacing: nil)
+    }
+
+    /// Goes on with a link that replaces a saved desktop, after the person confirmed the warning.
+    public func confirmReplacement() {
+        guard case .replacing(let attempt, let saved, _) = phase else { return }
+        start(attempt, replacing: saved)
+    }
+
+    /// Runs `confirmReplacement` to its end. Public so a test can await it.
+    public func confirmReplacementAndWait() async {
+        confirmReplacement()
+        await flow?.value
+    }
+
+    private func start(_ attempt: PairingAttempt, replacing approved: PinnedDesktop?) {
         flow?.cancel()
-        flow = Task { [weak self] in await self?.run(attempt) }
+        flow = Task { [weak self] in await self?.run(attempt, replacing: approved) }
     }
 
     /// Runs the flow to its end. Public so a test can await it.
@@ -211,11 +238,13 @@ extension PairingModel {
         case failed(PairingFailure)
     }
 
-    private func run(_ attempt: PairingAttempt) async {
+    /// `approved` is the saved record the person agreed to replace, if any.
+    private func run(_ attempt: PairingAttempt, replacing approved: PinnedDesktop?) async {
         let link = attempt.link
         if attempt.isExpired(at: now()) { return fail(.expiredLink) }
-        phase = .pairing(attempt, .connecting)
         do {
+            guard try await mayReplaceSaved(attempt, approved: approved) else { return }
+            phase = .pairing(attempt, .connecting)
             let key: any DeviceSigningKey
             do {
                 key = try await keyStore.loadOrCreateKey()
@@ -243,6 +272,25 @@ extension PairingModel {
         } catch {
             fail(.unexpectedAnswer)
         }
+    }
+
+    /// Before anything is sent: a link for a known desktop id with another pin or address must not
+    /// silently replace it (S3), since the id is public. Same pin and address is a normal re-pair.
+    /// Returns false after it has shown the warning or a failure.
+    private func mayReplaceSaved(_ attempt: PairingAttempt, approved: PinnedDesktop?) async throws -> Bool {
+        let saved: PinnedDesktop?
+        do {
+            saved = try await pinned.desktop(id: attempt.link.desktopId)
+        } catch {
+            fail(.savedDesktopsUnreadable)
+            return false
+        }
+        try Task.checkCancellation()
+        if let saved, saved != approved, let change = DesktopReplacement.between(saved, and: attempt.link) {
+            phase = .replacing(attempt, saved: saved, change: change)
+            return false
+        }
+        return true
     }
 
     /// Asks `hello` on each host, name first. When none answers it waits for the network and

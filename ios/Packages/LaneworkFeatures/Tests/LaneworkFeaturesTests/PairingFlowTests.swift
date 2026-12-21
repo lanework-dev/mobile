@@ -226,12 +226,99 @@ struct PairingFlowTests {
     @Test func noMessageEverCarriesTheCodeOrThePin() {
         let all: [PairingFailure] = [
             .expiredLink, .codeClosed, .denied, .timedOut, .pinMismatch, .deviceLimit, .rateLimited,
-            .connectionLost, .authenticationCancelled, .keyUnavailable, .saveFailed, .unexpectedAnswer,
+            .connectionLost, .authenticationCancelled, .keyUnavailable, .saveFailed,
+            .savedDesktopsUnreadable, .unexpectedAnswer,
         ]
         for failure in all {
             #expect(!failure.message.contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
             #expect(!failure.message.contains(" · "))
         }
+    }
+}
+
+@MainActor
+@Suite("Pairing again with a known desktop")
+struct RePairTests {
+    private static func saved(pin: SPKIPin? = nil, host: String? = nil) throws -> PinnedDesktop {
+        let link = try PairingLink(parsing: validLink)
+        return PinnedDesktop(
+            desktopId: link.desktopId, name: "Office Mac", spkiPin: pin ?? link.pin,
+            host: host ?? link.host, port: link.port, deviceId: "b2xkZGV2aWNlb2xkZGV2aWM", dnsName: link.name)
+    }
+
+    // swiftlint:disable:next force_try
+    private static let otherPin = try! SPKIPin(bytes: Data(repeating: 9, count: 32))
+
+    @Test func anotherPinForAKnownDesktopStopsBeforeAnythingIsSent() async throws {
+        let rig = Rig()
+        let old = try Self.saved(pin: Self.otherPin)
+        await rig.pinned.save(old)
+        await rig.model.connectAndWait()
+        guard case .replacing(_, let saved, let change) = rig.model.phase else {
+            Issue.record("expected the replacement warning, got \(rig.model.phase)")
+            return
+        }
+        #expect(saved == old && change == .securityKey)
+        // Nothing reached the network, and the saved record is untouched.
+        #expect(rig.service.helloHosts.isEmpty && rig.service.lastRequest == nil)
+        #expect(await rig.pinned.desktop(id: linkDesktopId) == old)
+        // Connect again does not slip past the warning.
+        rig.model.connect()
+        #expect(rig.service.helloHosts.isEmpty)
+    }
+
+    @Test func confirmingTheWarningPairsAndReplacesThePin() async throws {
+        let rig = Rig()
+        await rig.pinned.save(try Self.saved(pin: Self.otherPin))
+        await rig.model.connectAndWait()
+        rig.model.confirmReplacement()
+        await until("waiting for allow") { isWaitingForAllow(rig.model.phase) }
+        rig.service.allow()
+        await until("paired") { if case .paired = rig.model.phase { true } else { false } }
+        let link = try PairingLink(parsing: validLink)
+        #expect(await rig.pinned.desktop(id: linkDesktopId)?.spkiPin == link.pin)
+    }
+
+    @Test func cancellingTheWarningKeepsTheSavedDesktop() async throws {
+        let rig = Rig()
+        let old = try Self.saved(pin: Self.otherPin)
+        await rig.pinned.save(old)
+        await rig.model.connectAndWait()
+        rig.model.reset()
+        #expect(rig.model.phase == .idle)
+        #expect(await rig.pinned.desktop(id: linkDesktopId) == old)
+        #expect(rig.service.helloHosts.isEmpty)
+    }
+
+    @Test func anotherAddressWithTheSamePinAlsoAsks() async throws {
+        let rig = Rig()
+        await rig.pinned.save(try Self.saved(host: "192.168.1.20"))
+        await rig.model.connectAndWait()
+        guard case .replacing(_, _, let change) = rig.model.phase else {
+            Issue.record("expected the replacement warning, got \(rig.model.phase)")
+            return
+        }
+        #expect(change == .address)
+        #expect(rig.service.helloHosts.isEmpty)
+    }
+
+    @Test func theSamePinAndAddressIsAPlainRePair() async throws {
+        let rig = Rig()
+        await rig.pinned.save(try Self.saved())
+        rig.model.connect()
+        await until("waiting for allow") { isWaitingForAllow(rig.model.phase) }
+        rig.model.reset()
+    }
+
+    @Test func theWarningExpiresWithTheCode() async throws {
+        let rig = Rig()
+        await rig.pinned.save(try Self.saved(pin: Self.otherPin))
+        await rig.model.connectAndWait()
+        rig.clock.value = rig.clock.value.addingTimeInterval(15 * 60)
+        rig.model.refreshExpiry()
+        #expect(rig.model.phase == .failed(.expiredLink))
+        rig.model.confirmReplacement()
+        #expect(rig.model.phase == .failed(.expiredLink))
     }
 }
 

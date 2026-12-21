@@ -1,13 +1,16 @@
 import LaneworkDesign
 import LaneworkPairing
 import LaneworkTransport
+import LocalAuthentication
 import SwiftUI
 
-/// Settings: the paired desktop, the connection and Unpair.
+/// Settings: the paired desktop, the connection, the app lock and Unpair.
 public struct SettingsView: View {
     private let desktop: PinnedDesktop
     private let model: AppModel
     @State private var confirmingUnpair = false
+    @AppStorage(AppLockSettings.requireFaceIDKey)
+    private var requireFaceID = AppLockSettings.requireFaceIDDefault
 
     public init(desktop: PinnedDesktop, model: AppModel) {
         self.desktop = desktop
@@ -52,6 +55,13 @@ public struct SettingsView: View {
                 }
             }
             Section {
+                Toggle("Require Face ID to open", isOn: requireFaceIDBinding)
+            } header: {
+                Text("Security")
+            } footer: {
+                Text("Lanework locks when it goes to the background and asks for Face ID when you open it.")
+            }
+            Section {
                 Button("Unpair this desktop", role: .destructive) { confirmingUnpair = true }
                 if model.unpairFailed {
                     Text("Could not remove everything. Try again.")
@@ -83,5 +93,31 @@ public struct SettingsView: View {
                     + "You can pair again later."
             )
         }
+    }
+
+    /// Turning the lock off asks Face ID first, so someone holding the open phone cannot.
+    private var requireFaceIDBinding: Binding<Bool> {
+        Binding(
+            get: { requireFaceID },
+            set: { wanted in
+                if wanted {
+                    requireFaceID = true
+                } else {
+                    Task { if await Self.confirmOwner() { requireFaceID = false } }
+                }
+            })
+    }
+
+    private static func confirmOwner() async -> Bool {
+        let context = LAContext()
+        defer { context.invalidate() }
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            // No passcode: the lock cannot ask anything anyway.
+            return true
+        }
+        return
+            (try? await context.evaluatePolicy(
+                .deviceOwnerAuthentication, localizedReason: "Turn off Face ID to open")) ?? false
     }
 }

@@ -2,18 +2,32 @@ import Foundation
 import os
 
 /// Fans one value out to any number of `AsyncStream` consumers.
+///
+/// Each consumer's buffer is bounded: a consumer that falls more than `limit` values behind (a busy
+/// main actor during a transcript burst) loses the oldest ones instead of growing memory without
+/// end. That is safe for what flows through here: a state stream only needs the newest value, and
+/// transcript events carry a `seq`, so a dropped one shows as a gap and the transcript subscribes
+/// again from its cursor.
 final class Broadcaster<Element: Sendable>: Sendable {
+    /// Values held per consumer before the oldest are dropped.
+    static var defaultLimit: Int { 1_024 }
+
     private struct Box {
         var continuations: [UUID: AsyncStream<Element>.Continuation] = [:]
         var last: Element?
     }
 
     private let box = OSAllocatedUnfairLock(initialState: Box())
+    let limit: Int
+
+    init(limit: Int = defaultLimit) {
+        self.limit = max(1, limit)
+    }
 
     /// A new stream. With `replayLast`, it starts with the latest value, so a late
     /// subscriber sees the current state.
     func stream(replayLast: Bool) -> AsyncStream<Element> {
-        let (stream, continuation) = AsyncStream<Element>.makeStream(bufferingPolicy: .unbounded)
+        let (stream, continuation) = AsyncStream<Element>.makeStream(bufferingPolicy: .bufferingNewest(limit))
         let id = UUID()
         box.withLock { box in
             box.continuations[id] = continuation

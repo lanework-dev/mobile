@@ -88,6 +88,11 @@ public struct KeychainPinnedDesktopStore: PinnedDesktopStore {
         try items.remove(account: id)
     }
 
+    /// Deletes every pinned desktop (the first launch after an install).
+    public func removeAll() throws {
+        try items.removeAll()
+    }
+
     private static func decode(_ data: Data) throws -> PinnedDesktop {
         do {
             return try JSONDecoder().decode(PinnedDesktop.self, from: data)

@@ -40,6 +40,7 @@ public struct ApprovalsView: View {
                             ApprovalRowView(card: card)
                         }
                         .buttonStyle(.plain)
+                        .answerSettleGate(for: card)
                     }
                 } footer: {
                     if !model.isConnected { Text("You are offline. Connect to your Mac to answer.") }
@@ -63,7 +64,7 @@ struct ApprovalRowView: View {
     }
 
     private var subtitle: String {
-        let firstLine = card.preview.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let firstLine = ApprovalToast.summary(card.preview)
         if !firstLine.isEmpty { return firstLine }
         return card.questions?.first?.question ?? ""
     }

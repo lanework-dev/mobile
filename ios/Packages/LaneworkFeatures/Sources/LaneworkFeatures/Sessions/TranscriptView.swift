@@ -75,6 +75,8 @@ struct TranscriptView: View {
             )
         )
         .navigationDestination(isPresented: $showsDetails) { detailsScreen }
+        // Links in agent text open only for http(s), after the reader sees the host.
+        .safeLinks()
         .laneworkFloatingBars()
         .background {
             if isEmptyAssistantHome {

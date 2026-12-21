@@ -3,7 +3,8 @@ import MarkdownUI
 import SwiftUI
 
 /// The assistant's markdown, in the app's own tokens: system colours and Dynamic Type, quiet in
-/// light and dark. Code blocks and tables scroll sideways instead of wrapping.
+/// light and dark. Code blocks and tables scroll sideways instead of wrapping. Images are never
+/// fetched: they show as a placeholder naming their host.
 struct AssistantMarkdown: View {
     let text: String
     /// The body size at the current Dynamic Type setting; the theme's sizes are relative to it.
@@ -12,6 +13,8 @@ struct AssistantMarkdown: View {
     var body: some View {
         Markdown(text)
             .markdownTheme(.lanework(bodySize: bodySize))
+            // Agent text never loads a remote image; see SafeMarkdownProviders.swift.
+            .safeMarkdownImages()
             .textSelection(.enabled)
     }
 }

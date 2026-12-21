@@ -189,3 +189,77 @@ struct ApprovalsModelTests {
         #expect(model.count == 1)
     }
 }
+
+/// A backend whose client asks Face ID before it signs Allow once (or not), like `LaneworkClient`.
+private struct StepUpBackend: ApprovalsBackend, AllowOnceStepUpReporting {
+    let inner: FakeApprovalsBackend
+    let allowOnceAsksFaceID: Bool
+
+    func states() async -> AsyncStream<ConnectionState> { await inner.states() }
+    func approvalEvents() async -> AsyncStream<ApprovalEvent> { await inner.approvalEvents() }
+    func pendingApprovals() async throws -> [PermissionCardView] { try await inner.pendingApprovals() }
+    func answer(_ params: PermissionAnswerRequest) async throws { try await inner.answer(params) }
+}
+
+@MainActor
+@Suite("Approvals: the Face ID label is honest")
+struct ApprovalsFaceIDLabelTests {
+    private let backend = FakeApprovalsBackend()
+
+    private func makeModel(_ cards: [PermissionCardView], asks: Bool) async -> ApprovalsModel {
+        backend.setPending(cards)
+        let model = ApprovalsModel(backend: StepUpBackend(inner: backend, allowOnceAsksFaceID: asks))
+        model.connectionChanged(connectedState)
+        await model.refresh()
+        return model
+    }
+
+    @Test func aBackendThatCannotSayNeverClaimsFaceID() async {
+        backend.setPending([card("a")])
+        let model = ApprovalsModel(backend: backend)
+        #expect(!model.allowOnceAsksFaceID)
+    }
+
+    @Test func nothingIsConfirmedBeforeATap() async {
+        let model = await makeModel([card("a")], asks: true)
+        #expect(model.allowOnceAsksFaceID)
+        #expect(model.confirmedWithFaceID.isEmpty)
+    }
+
+    @Test func aRefusalAfterASteppedUpAllowOnceSaysConfirmed() async {
+        let model = await makeModel([card("a")], asks: true)
+        backend.script(answer: [.failure(ErrorBody(code: .rateLimited, message: "x", retryable: true))])
+        await model.answer(model.cards[0], .allowOnce)
+        #expect(model.confirmedWithFaceID == ["a"])
+        #expect(model.failures["a"] != nil)
+    }
+
+    @Test func aCancelledCheckIsNotConfirmed() async {
+        let model = await makeModel([card("a")], asks: true)
+        backend.script(answer: [.failure(TransportError.authenticationCancelled)])
+        await model.answer(model.cards[0], .allowOnce)
+        #expect(model.confirmedWithFaceID.isEmpty)
+        #expect(model.failures["a"] == "Face ID was cancelled. Nothing was sent.")
+    }
+
+    @Test func denyNeverSaysConfirmed() async {
+        let model = await makeModel([card("a")], asks: true)
+        backend.script(answer: [.failure(ErrorBody(code: .rateLimited, message: "x", retryable: true))])
+        await model.answer(model.cards[0], .deny)
+        #expect(model.confirmedWithFaceID.isEmpty)
+    }
+
+    @Test func aQuestionAnswerNeverSaysConfirmed() async {
+        let model = await makeModel([card("q", questions: true)], asks: true)
+        backend.script(answer: [.failure(ErrorBody(code: .rateLimited, message: "x", retryable: true))])
+        await model.answer(model.cards[0], answers: ["Which one?": "A"])
+        #expect(model.confirmedWithFaceID.isEmpty)
+    }
+
+    @Test func withoutAStepUpAllowOnceNeverSaysConfirmed() async {
+        let model = await makeModel([card("a")], asks: false)
+        backend.script(answer: [.failure(ErrorBody(code: .rateLimited, message: "x", retryable: true))])
+        await model.answer(model.cards[0], .allowOnce)
+        #expect(model.confirmedWithFaceID.isEmpty)
+    }
+}

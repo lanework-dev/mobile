@@ -70,8 +70,13 @@ extension PinningDelegate: URLSessionDelegate, URLSessionTaskDelegate, URLSessio
     func urlSession(
         _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-            let trust = challenge.protectionSpace.serverTrust,
+        // Only the server-trust challenge decides who the Mac is. Anything else (a client
+        // certificate request, for one) is not a pin failure: leave it to the system, which has no
+        // credential to offer, so a misconfigured server never reads as "This is not your Mac".
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+            return (.performDefaultHandling, nil)
+        }
+        guard let trust = challenge.protectionSpace.serverTrust,
             let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
             let leaf = chain.first,
             SPKIHash.matches(certificate: leaf, pin: pin)
@@ -103,7 +108,12 @@ extension PinningDelegate: URLSessionDelegate, URLSessionTaskDelegate, URLSessio
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        let continuation = state.withLock { $0.opens.removeValue(forKey: task.taskIdentifier) }
+        // The task is over: drop its close code too, so the map does not grow per reconnect. A
+        // late reader falls back to the task's own `closeCode`.
+        let continuation = state.withLock {
+            $0.closeCodes[task.taskIdentifier] = nil
+            return $0.opens.removeValue(forKey: task.taskIdentifier)
+        }
         continuation?.resume(throwing: error ?? TransportError.network)
     }
 }

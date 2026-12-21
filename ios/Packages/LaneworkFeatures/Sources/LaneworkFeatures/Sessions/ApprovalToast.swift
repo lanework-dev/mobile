@@ -26,7 +26,7 @@ struct ApprovalToast: View {
 
     /// The first line of what the Mac sent, for the card; the whole text is in the sheet.
     nonisolated static func summary(_ preview: String) -> String {
-        preview.split(whereSeparator: \.isNewline)
+        PreviewSanitizer.text(preview).split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? ""
     }
@@ -50,6 +50,11 @@ private struct PermissionToastBody: View {
                         .font(.footnote.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
+                    if card.truncated {
+                        Text("Cut short. Review it before you allow.")
+                            .font(.caption)
+                            .foregroundStyle(Tone.warning.color)
+                    }
                 }
             }
             if let block = model.block(for: card), block == .offline {
@@ -69,6 +74,8 @@ private struct PermissionToastBody: View {
                 .buttonStyle(.bordered)
                 .disabled(!model.canAnswer(card))
 
+                // Review opens the sheet, where Allow once asks for Face ID. Without a sheet to open
+                // (no owner), the toast would answer itself, which a cut-short preview never allows.
                 Button {
                     if let open {
                         open()
@@ -77,14 +84,20 @@ private struct PermissionToastBody: View {
                     }
                 } label: {
                     Group {
-                        if model.answering.contains(card.id) { ProgressView() } else { Text("Allow once") }
+                        if model.answering.contains(card.id) {
+                            ProgressView()
+                        } else {
+                            Text(open == nil ? "Allow once" : "Review")
+                        }
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(open == nil && !model.canAnswer(card))
+                .disabled(
+                    open == nil && (!model.canAnswer(card) || ApprovalGate.allowOnceBlocked(card)))
             }
             .controlSize(.regular)
+            .answerSettleGate(for: card)
         }
     }
 }
@@ -144,6 +157,7 @@ private struct QuestionToastBody: View {
                 .disabled(open == nil)
             }
             .controlSize(.regular)
+            .answerSettleGate(for: card)
         }
     }
 }

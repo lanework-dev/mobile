@@ -23,7 +23,8 @@ public enum Capability {
 
     /// What this phone names in `hello`. The desktop sends an event only when the phone named its
     /// capability (`MOBILE_EVENTS` in the contracts): `transcript` needs `sessions.read`, and
-    /// `permission`, `permission_done` and `needs` need `needs`. Name only what the app uses.
+    /// `permission`, `permission_done` and `needs` need `needs`. Name only what the app uses:
+    /// `board.read` stays out until the phone has a board screen (least privilege).
     public static let phone: [String] = [
         core, sessionsRead, sessionsSend, sessionsStop, permissionsAnswer, needs,
     ]

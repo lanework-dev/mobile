@@ -102,7 +102,8 @@ struct ApprovalSheetView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !currentCard.managed {
-                if model.canAnswer(currentCard) {
+                // Only after a Face ID check was really shown for this card, never as a promise.
+                if model.confirmedWithFaceID.contains(currentCard.id) {
                     Label("Confirmed with Face ID", systemImage: "faceid")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -153,12 +154,24 @@ struct ApprovalSheetView: View {
 
     private var permissionButtons: some View {
         VStack(spacing: Space.s) {
+            if ApprovalGate.allowOnceBlocked(currentCard) {
+                Label(
+                    "Part of this request is hidden, so you can only deny it here. Review it on your Mac.",
+                    systemImage: "eye.slash"
+                )
+                .font(.footnote)
+                .foregroundStyle(Tone.warning.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Button {
                 Task { await model.answer(currentCard, .allowOnce) }
             } label: {
                 Group {
                     if model.answering.contains(currentCard.id) {
                         ProgressView()
+                    } else if model.allowOnceAsksFaceID {
+                        // This tap shows a Face ID check before the answer is signed.
+                        Label("Allow once", systemImage: "faceid")
                     } else {
                         Text("Allow once")
                     }
@@ -167,7 +180,11 @@ struct ApprovalSheetView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(!model.canAnswer(currentCard))
+            .disabled(!model.canAnswer(currentCard) || ApprovalGate.allowOnceBlocked(currentCard))
+            .accessibilityHint(
+                ApprovalGate.allowOnceBlocked(currentCard)
+                    ? "Unavailable: the text is cut short"
+                    : (model.allowOnceAsksFaceID ? "Asks for Face ID" : ""))
 
             Button(role: .destructive) {
                 Task { await model.answer(currentCard, .deny) }
@@ -268,13 +285,15 @@ private struct QuestionSheetGroup: View {
 private struct PermissionSheetContent: View {
     let card: PermissionCardView
 
+    private var shown: PreviewSanitizer.Result { PreviewSanitizer.sanitize(card.preview) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text("Approve this tool call on your Mac.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Text(card.preview)
+            Text(shown.text)
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
@@ -285,8 +304,13 @@ private struct PermissionSheetContent: View {
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
 
+            if shown.altered {
+                Text("Hidden or look-alike characters are shown as ⟨U+XXXX⟩.")
+                    .font(.caption)
+                    .foregroundStyle(Tone.warning.color)
+            }
             if card.truncated {
-                Text("This text was cut short on your Mac.")
+                Text("This text was cut short on your Mac. Allow once is off.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

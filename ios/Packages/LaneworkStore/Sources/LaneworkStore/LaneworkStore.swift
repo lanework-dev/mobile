@@ -11,22 +11,32 @@ import SwiftData
 /// - Freshness stamps say when a scope was last confirmed live. They are not
 ///   transport health.
 /// - `wipe(desktopId:)` removes everything for a desktop; call it on unpair.
+/// - On disk it lives in its own directory, protected while the phone is locked and left out of
+///   backups (`StoreFiles`). Conversations untouched for 30 days are dropped at launch
+///   (`StoreRetention`).
 ///
 /// Payloads are opaque JSON `Data` for now: `LaneworkProtocol` is still a stub.
 @ModelActor
 public actor LaneworkStore {
-    /// Builds the container. `inMemory` is for tests; otherwise `url` or the default store location.
+    /// Builds the container. `inMemory` is for tests; otherwise `url` or the app's cache location
+    /// (`Application Support/LaneworkCache`). A store that cannot be opened is rebuilt empty, and
+    /// conversations past `StoreRetention.maxAge` are dropped.
     public static func makeContainer(inMemory: Bool = false, url: URL? = nil) throws -> ModelContainer {
+        try makeContainer(inMemory: inMemory, files: url.map { StoreFiles(file: $0) }, now: Date())
+    }
+
+    static func makeContainer(inMemory: Bool, files: StoreFiles?, now: Date) throws -> ModelContainer {
         let schema = Schema(StoreSchema.models)
-        let configuration: ModelConfiguration
         if inMemory {
-            configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-        } else if let url {
-            configuration = ModelConfiguration(schema: schema, url: url)
-        } else {
-            configuration = ModelConfiguration(schema: schema)
+            return try ModelContainer(
+                for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
         }
-        return try ModelContainer(for: schema, configurations: configuration)
+        let container = try (files ?? StoreFiles.standard()).openContainer(schema: schema)
+        let context = ModelContext(container)
+        if (try? prune(context, before: StoreRetention.cutoff(now: now))) ?? 0 > 0 {
+            try? context.save()
+        }
+        return container
     }
 
     // MARK: Items (sessions, board cards)
@@ -242,7 +252,8 @@ public actor LaneworkStore {
     // MARK: Wipe
 
     /// Deletes everything stored for a desktop: items, events, cursors, epoch, drafts, stamps, outbox.
-    /// Call it on unpair.
+    /// Call it on unpair. Then folds the write-ahead log and rewrites the file, so the deleted rows
+    /// do not linger in free pages or WAL frames.
     public func wipe(desktopId: String) throws {
         try modelContext.delete(model: CachedItem.self, where: #Predicate { $0.desktopId == desktopId })
         try modelContext.delete(model: CachedEvent.self, where: #Predicate { $0.desktopId == desktopId })
@@ -252,6 +263,9 @@ public actor LaneworkStore {
         try modelContext.delete(model: CachedFreshness.self, where: #Predicate { $0.desktopId == desktopId })
         try modelContext.delete(model: CachedOutbox.self, where: #Predicate { $0.desktopId == desktopId })
         try modelContext.save()
+        if let configuration = modelContainer.configurations.first, !configuration.isStoredInMemoryOnly {
+            StoreFiles.compact(configuration.url)
+        }
     }
 }
 

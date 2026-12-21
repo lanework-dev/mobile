@@ -30,6 +30,12 @@ public struct PairingView: View {
             case .confirming(let attempt):
                 PairingConfirmation(link: attempt.link, onConnect: model.connect, onCancel: model.reset)
                     .task { await watchExpiry() }
+            case .replacing(let attempt, let saved, let change):
+                PairingReplaceWarning(
+                    link: attempt.link, saved: saved, change: change,
+                    onReplace: model.confirmReplacement, onCancel: model.reset
+                )
+                .task { await watchExpiry() }
             case .pairing(let attempt, let step):
                 PairingProgress(link: attempt.link, step: step, onCancel: model.reset)
             case .failed(.pinMismatch):
@@ -133,6 +139,63 @@ private struct PairingConfirmation: View {
             Section {
                 Button("Choose another link", role: .cancel, action: onCancel)
             }
+        }
+    }
+}
+
+/// The link names a Mac this iPhone already knows, with another key or address. Nothing has been
+/// sent yet; replacing takes an explicit, destructive tap.
+private struct PairingReplaceWarning: View {
+    let link: PairingLink
+    let saved: PinnedDesktop
+    let change: DesktopReplacement
+    let onReplace: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                Label(title, systemImage: symbol)
+                    .font(LaneworkFont.title)
+                    .foregroundStyle(change == .securityKey ? Tone.critical.color : Color.primary)
+                Text(message)
+                    .font(LaneworkFont.secondary)
+                    .foregroundStyle(Palette.secondaryText)
+            }
+            Section("Saved") {
+                LabeledContent("Name", value: saved.name)
+                LabeledContent("Address", value: "\(saved.host):\(saved.port)")
+            }
+            Section("In this link") {
+                LabeledContent("Address", value: "\(link.host):\(link.port)")
+            }
+            Section {
+                Button("Replace \(saved.name)", role: .destructive, action: onReplace)
+                    .accessibilityIdentifier("pairing.replace")
+                Button("Cancel", role: .cancel, action: onCancel)
+                    .accessibilityIdentifier("pairing.replace.cancel")
+            }
+        }
+    }
+
+    private var title: String {
+        switch change {
+        case .securityKey: "This replaces \(saved.name)"
+        case .address: "\(saved.name) has a new address"
+        }
+    }
+
+    private var symbol: String {
+        change == .securityKey ? "exclamationmark.lock" : "arrow.triangle.swap"
+    }
+
+    private var message: String {
+        switch change {
+        case .securityKey:
+            "Its security key changed. Replace it only if you reset Lanework on that Mac. "
+                + "Otherwise another device may be posing as it, so cancel."
+        case .address:
+            "This link points to another address for the same Mac. Replacing it updates the saved address."
         }
     }
 }

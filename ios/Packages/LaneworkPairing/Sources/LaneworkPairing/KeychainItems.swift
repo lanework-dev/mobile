@@ -64,4 +64,12 @@ struct KeychainItems: Sendable {
             throw PairingError.keychain(status)
         }
     }
+
+    /// Deletes every item under the service.
+    func removeAll() throws {
+        let status = SecItemDelete(base() as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw PairingError.keychain(status)
+        }
+    }
 }

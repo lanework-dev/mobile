@@ -62,6 +62,13 @@ public protocol DeviceSigningKey: Sendable {
     /// Signs with ES256. The result is the 64-byte `r || s` form a JWS uses.
     /// A key with `.userPresence` asks the user (Face ID, Touch ID or passcode).
     func sign(_ message: Data) async throws -> Data
+    /// Ends the Face ID authorisation this key is bound to, so its next signature prompts (or fails
+    /// when it cannot prompt). Nothing for a key that needs no authorisation.
+    func invalidateAuthorization()
+}
+
+extension DeviceSigningKey {
+    public func invalidateAuthorization() {}
 }
 
 /// Keeps the one device key of this install.

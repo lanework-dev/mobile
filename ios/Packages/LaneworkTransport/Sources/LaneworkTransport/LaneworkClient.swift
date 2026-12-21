@@ -52,6 +52,8 @@ public actor LaneworkClient {
     let authorizer: TicketAuthorizer
     let signer: CommandSigner?
     let persistence: (any OutboxPersisting)?
+    /// The signer of a live client, kept to tell whether Allow once asks for Face ID.
+    nonisolated let launchSigner: LaunchSigner?
 
     let stateStream = Broadcaster<ConnectionState>()
     let envelopeStream = Broadcaster<MobileEnvelope>()
@@ -86,8 +88,9 @@ public actor LaneworkClient {
         configuration: TransportConfiguration, connector: any SocketConnector, tickets: any TicketService,
         authorizer: @escaping TicketAuthorizer, signer: CommandSigner? = nil,
         epochs: any EpochObserving, persistence: (any OutboxPersisting)? = nil,
-        clock: any TransportClock = SystemTransportClock()
+        clock: any TransportClock = SystemTransportClock(), launchSigner: LaunchSigner? = nil
     ) {
+        self.launchSigner = launchSigner
         self.persistence = persistence
         self.configuration = configuration
         self.connector = connector
@@ -110,8 +113,12 @@ public actor LaneworkClient {
             configuration: configuration, connector: transport, tickets: transport,
             authorizer: { try await launchSigner.ticketAuthorization() }, signer: commandSigner,
             epochs: store,
-            persistence: StoreOutbox(store: store, desktopId: configuration.desktopId))
+            persistence: StoreOutbox(store: store, desktopId: configuration.desktopId),
+            launchSigner: launchSigner)
     }
+
+    /// Whether Allow once asks for Face ID (or the passcode) right before it is signed.
+    public nonisolated var allowOnceAsksFaceID: Bool { launchSigner?.stepsUpAllowOnce ?? false }
 
     // MARK: Streams
 

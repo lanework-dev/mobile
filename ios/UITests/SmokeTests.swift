@@ -1,0 +1,86 @@
+import XCTest
+
+/// The smoke set: pair with the SAS screen, see the session list, open a transcript. The app is
+/// the Dev build launched with `-lanework-ui-test` (in-memory stores, see
+/// `App/UITestEnvironment.swift`); the desktop is ``MockDesktop`` in this process.
+///
+/// The screens are found by their visible text and by the `pairing.*` identifiers, so these
+/// tests do not depend on the Sessions and transcript views' internals.
+@MainActor
+final class SmokeTests: XCTestCase {
+    private var mock: MockDesktop!
+    private var app: XCUIApplication!
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        mock = try MockDesktop()
+        try mock.start()
+        app = XCUIApplication()
+        app.launchArguments = ["-lanework-ui-test"]
+    }
+
+    override func tearDown() async throws {
+        app?.terminate()
+        mock?.stop()
+    }
+
+    /// The SAS on the phone is the one the mock (the Mac) derived from the same code, key and pin.
+    func testPairingShowsTheSameSixDigitsAsTheMac() throws {
+        try startPairing()
+        let shown = app.staticTexts["pairing.sas"]
+        XCTAssertTrue(shown.waitForExistence(timeout: 20), "the SAS screen did not appear")
+        let expected = try XCTUnwrap(eventually { self.mock.shownSAS }, "the mock saw no pair request")
+        // VoiceOver label: "123, 456".
+        XCTAssertEqual(shown.label.replacingOccurrences(of: ",", with: ""), expected)
+
+        mock.allowPairing()
+        XCTAssertTrue(app.tabBars.buttons["Sessions"].waitForExistence(timeout: 20), "no tabs after Allow")
+    }
+
+    func testSessionListShowsTheDesktopsSessions() throws {
+        try pairAndAllow()
+        XCTAssertTrue(app.staticTexts["Fix the failing specs"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Review the pairing screen"].exists)
+    }
+
+    func testOpeningASessionShowsItsTranscript() throws {
+        try pairAndAllow()
+        let row = app.staticTexts["Fix the failing specs"]
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        row.tap()
+        // The user turn is plain text, so it is found whatever the assistant text renders as.
+        XCTAssertTrue(app.staticTexts["Run the tests and fix what fails."].waitForExistence(timeout: 20))
+    }
+
+    // MARK: Steps
+
+    private func startPairing() throws {
+        app.launch()
+        let field = app.textFields["pairing.link"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "the pairing screen did not appear")
+        field.tap()
+        field.typeText(mock.pairingLink)
+        app.buttons["pairing.continue"].tap()
+        let connect = app.buttons["pairing.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 10), "the pairing link was not accepted")
+        connect.tap()
+    }
+
+    private func pairAndAllow() throws {
+        try startPairing()
+        XCTAssertTrue(app.staticTexts["pairing.sas"].waitForExistence(timeout: 20))
+        XCTAssertNotNil(eventually { self.mock.shownSAS })
+        mock.allowPairing()
+        XCTAssertTrue(app.tabBars.buttons["Sessions"].waitForExistence(timeout: 20))
+    }
+
+    /// Polls `read` while the run loop runs, until it returns a value or the time is up.
+    private func eventually<T>(timeout: TimeInterval = 20, _ read: () -> T?) -> T? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let value = read() { return value }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        return nil
+    }
+}

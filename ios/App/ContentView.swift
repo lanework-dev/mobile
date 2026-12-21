@@ -1,16 +1,26 @@
 import LaneworkDesign
+import LaneworkFeatures
 import SwiftUI
 
+/// Composition root: the pairing screen until a desktop is paired, then the tabs.
 struct ContentView: View {
-    var body: some View {
-        EmptyState(
-            systemImage: "iphone.and.arrow.forward",
-            title: "Not paired yet",
-            message: "Pair with the Lanework desktop app to see your sessions here."
-        )
-    }
-}
+    @State private var model = AppEnvironment.makeModel()
+    @Environment(\.scenePhase) private var scenePhase
 
-#Preview {
-    ContentView()
+    var body: some View {
+        Group {
+            switch model.phase {
+            case .launching:
+                ProgressView()
+            case .unpaired:
+                PairingView(model: model.pairing)
+            case .paired(let desktop):
+                AppShell(desktop: desktop, model: model)
+            }
+        }
+        .task { await model.restore() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.appDidBecomeActive() } }
+        }
+    }
 }

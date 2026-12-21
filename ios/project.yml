@@ -10,6 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0" # Swift 6 language mode; the installed toolchain (6.4) supports it.
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
 configs:
   Dev: debug
@@ -40,20 +41,55 @@ targets:
           - Lanework.entitlements
     dependencies:
       - package: LaneworkFeatures
+      - package: LaneworkPairing
+      - package: LaneworkTransport
+      - package: LaneworkStore
+      - package: LaneworkProtocol
       - package: LaneworkDesign
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false # standard encryption only (HTTPS, CryptoKit)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocalNetworkUsageDescription: Lanework looks for your desktop on your local network so it can show your sessions.
-        NSBonjourServices: ["_lanework._tcp"] # stub: the service name is TBD with the desktop gateway
+        NSFaceIDUsageDescription: Lanework uses Face ID to confirm it is you before connecting to your Mac.
+        NSCameraUsageDescription: Lanework scans the pairing QR code shown on your Mac.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     entitlements:
       path: App/Lanework.entitlements
       properties: {} # stub: no push, no associated domains yet
+
+  # Smoke tests. The runner hosts a mock desktop on the simulator's loopback (docs/ui-testing.md).
+  LaneworkUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+      # The contracts' golden fixtures, reused as they are (no copies in UITests).
+      - path: Packages/LaneworkProtocol/Tests/LaneworkProtocolTests/Fixtures
+        type: folder
+        buildPhase: resources
+      - path: Packages/LaneworkPairing/Tests/LaneworkPairingTests/Fixtures/command-proof-v1.json
+        buildPhase:
+          copyFiles:
+            destination: resources
+            subpath: PairingFixtures
+    dependencies:
+      - target: Lanework
+      - package: LaneworkProtocol
+      - package: LaneworkPairing
+      - package: LaneworkTransport
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lanework.mobile.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
+        CODE_SIGN_ENTITLEMENTS: ""
 
 schemes:
   Lanework:
@@ -66,3 +102,10 @@ schemes:
       config: Preview
     archive:
       config: Release
+  LaneworkUITests:
+    build:
+      targets:
+        LaneworkUITests: [test]
+    test:
+      config: Dev
+      targets: [LaneworkUITests]

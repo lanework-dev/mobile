@@ -1,6 +1,7 @@
 included:
   - App
   - Packages
+  - UITests
 excluded:
   - .build
   - "**/.build"

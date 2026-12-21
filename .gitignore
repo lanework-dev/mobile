@@ -31,3 +31,6 @@ build/
 local.properties
 *.iml
 .idea/
+
+# Local mise env (device UDID)
+mise.local.toml

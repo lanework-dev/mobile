@@ -1,0 +1,215 @@
+import Foundation
+import LaneworkProtocol
+import LaneworkTransport
+import Observation
+
+/// Why the answer buttons of a card are off.
+public enum ApprovalBlock: Equatable, Sendable {
+    /// No live link to the Mac. Answers are never queued.
+    case offline
+    /// A conductor manages the prompt: view only.
+    case managed
+    /// A question card: it is answered on the Mac.
+    case question
+
+    public var message: String {
+        switch self {
+        case .offline: "You are offline. Connect to your Mac to answer. Nothing is queued."
+        case .managed: "A conductor manages this prompt, so it is read only."
+        case .question: "This is a question. Answer it on your Mac."
+        }
+    }
+}
+
+/// A short note shown after a prompt left the list on its own.
+public enum ApprovalNotice: Equatable, Sendable {
+    case answeredOnMac
+
+    public var message: String { "Answered on your Mac" }
+}
+
+/// The prompts that wait for an answer, and the answer itself: allow once or deny.
+///
+/// An answer is sent at once or not at all (never queued). The Face ID check happens in the
+/// transport when it signs the command, once per launch.
+@MainActor
+@Observable
+public final class ApprovalsModel {
+    public enum Phase: Equatable {
+        case loading
+        case loaded
+        /// The last read failed. Cards already shown stay.
+        case failed(String)
+    }
+
+    public private(set) var cards: [PermissionCardView] = []
+    public private(set) var phase: Phase = .loading
+    public private(set) var isConnected = false
+    /// Set when a prompt went away because the Mac answered it. Cleared by ``dismissNotice()``.
+    public private(set) var notice: ApprovalNotice?
+    /// Cards with an answer in flight.
+    public private(set) var answering: Set<String> = []
+    /// A calm sentence per card for the last answer that did not go through.
+    public private(set) var failures: [String: String] = [:]
+
+    /// Called after the cards changed on their own (an event or a read), so the session list,
+    /// whose rows say "Needs you", can read again too.
+    public var didChange: (@MainActor () -> Void)?
+
+    private let backend: any ApprovalsBackend
+    private var isRunning = false
+    /// Reused when the same decision is tried again, so the Mac applies it once.
+    private var attempts: [String: (decision: PermissionDecision, clientId: String)] = [:]
+
+    public init(backend: any ApprovalsBackend) {
+        self.backend = backend
+    }
+
+    /// How many prompts wait.
+    public var count: Int { cards.count }
+
+    /// Reads the cards and follows changes while the link is up. Ends when cancelled. Only one
+    /// run follows the link at a time: a second call returns at once, so the app can keep this
+    /// going for the whole session and a screen can still ask for it.
+    public func run() async {
+        guard !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
+        let events = await backend.approvalEvents()
+        let pump = Task { [weak self] in
+            for await event in events { self?.apply(event) }
+        }
+        defer { pump.cancel() }
+        for await state in await backend.states() {
+            connectionChanged(state)
+            if case .connected = state { await refresh() }
+        }
+    }
+
+    /// The app came to the foreground: events may have been missed, so read again when linked.
+    public func appDidBecomeActive() async {
+        if isConnected { await refresh() }
+    }
+
+    /// Reads the waiting prompts from the Mac. On failure the cards stay.
+    public func refresh() async {
+        do {
+            let fetched = try await backend.pendingApprovals()
+            let live = Set(fetched.map(\.id))
+            let changed = live != Set(cards.map(\.id))
+            cards = Self.ordered(fetched)
+            attempts = attempts.filter { live.contains($0.key) }
+            failures = failures.filter { live.contains($0.key) }
+            phase = .loaded
+            if changed { didChange?() }
+        } catch {
+            phase = .failed(ApprovalsMessage.text(for: error))
+        }
+    }
+
+    func connectionChanged(_ state: ConnectionState) {
+        if case .connected = state { isConnected = true } else { isConnected = false }
+    }
+
+    func apply(_ event: ApprovalEvent) {
+        switch event {
+        case .asked(let card):
+            guard !cards.contains(where: { $0.id == card.id }) else { return }
+            cards = Self.ordered(cards + [card])
+            didChange?()
+        case .done(let requestId):
+            guard cards.contains(where: { $0.id == requestId }) else { return }
+            // An answer of ours in flight finishes by itself; anything else came from the Mac.
+            if !answering.contains(requestId) { remove(requestId, notify: true) }
+        case .needs:
+            // The counter also counts waiting sessions, so it is only a signal to read again.
+            Task { await refresh() }
+        }
+    }
+
+    /// Why the buttons are off, or nil when the card can be answered.
+    public func block(for card: PermissionCardView) -> ApprovalBlock? {
+        if card.managed { return .managed }
+        if card.questions?.isEmpty == false { return .question }
+        if !isConnected { return .offline }
+        return nil
+    }
+
+    public func canAnswer(_ card: PermissionCardView) -> Bool {
+        block(for: card) == nil && !answering.contains(card.id)
+    }
+
+    /// Allows this one call or denies it. Ignored when the card is read only, the phone is
+    /// offline or an answer for the card is already on its way.
+    public func answer(_ card: PermissionCardView, _ decision: PermissionDecision) async {
+        guard canAnswer(card) else { return }
+        answering.insert(card.id)
+        failures[card.id] = nil
+        defer { answering.remove(card.id) }
+        let clientId =
+            attempts[card.id].flatMap { $0.decision == decision ? $0.clientId : nil } ?? MobileID.make()
+        attempts[card.id] = (decision, clientId)
+        let params = PermissionAnswerRequest(
+            clientId: clientId, project: card.project, conversation: card.conversation,
+            requestId: card.requestId, decision: decision)
+        do {
+            try await backend.answer(params)
+            remove(card.id, notify: false)
+        } catch let body as ErrorBody where body.code == .gone {
+            remove(card.id, notify: true)
+        } catch {
+            failures[card.id] = ApprovalsMessage.text(for: error)
+        }
+    }
+
+    public func dismissNotice() { notice = nil }
+
+    private func remove(_ id: String, notify: Bool) {
+        cards.removeAll { $0.id == id }
+        attempts[id] = nil
+        failures[id] = nil
+        if notify { notice = .answeredOnMac }
+        didChange?()
+    }
+
+    /// Oldest first, so the prompt that waited longest is on top; the id settles ties.
+    nonisolated static func ordered(_ cards: [PermissionCardView]) -> [PermissionCardView] {
+        cards.sorted { lhs, rhs in
+            let (left, right) = (
+                SessionsListModel.instant(lhs.askedAt), SessionsListModel.instant(rhs.askedAt)
+            )
+            if left != right { return left < right }
+            return lhs.requestId < rhs.requestId
+        }
+    }
+}
+
+/// Words for what can go wrong with an answer. Never the Mac's own text, never a secret.
+public enum ApprovalsMessage {
+    public static func text(for error: any Error) -> String {
+        if let body = error as? ErrorBody { return text(for: body) }
+        switch error as? TransportError {
+        case .authenticationCancelled:
+            return "Face ID was cancelled. Nothing was sent."
+        case .proofFailed:
+            return "This phone could not confirm it is you. Nothing was sent."
+        case .notConnected:
+            return "You are offline. Nothing was sent."
+        case .connectionLost, .network, .timeout:
+            return "Your Mac did not answer. Try again."
+        default:
+            return "Something went wrong. Try again."
+        }
+    }
+
+    public static func text(for body: ErrorBody) -> String {
+        switch body.code {
+        case .managed: ApprovalBlock.managed.message
+        case .forbiddenScope, .unauthorized: "This phone is not allowed to answer prompts."
+        case .rateLimited: "Too many requests. Try again in a moment."
+        case .notReady: "Your Mac is not ready yet. Try again in a moment."
+        case .revoked: "Your Mac removed this phone. Pair again to continue."
+        default: "Something went wrong. Try again."
+        }
+    }
+}

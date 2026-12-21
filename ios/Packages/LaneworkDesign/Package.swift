@@ -9,7 +9,9 @@ let package = Package(
     ],
     dependencies: [],
     targets: [
-        .target(name: "LaneworkDesign", dependencies: []),
+        .target(
+            name: "LaneworkDesign", dependencies: [],
+            resources: [.process("Resources")]),
         .testTarget(name: "LaneworkDesignTests", dependencies: ["LaneworkDesign"]),
     ]
 )

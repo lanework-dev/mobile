@@ -1,0 +1,206 @@
+import LaneworkDesign
+import LaneworkPairing
+import SwiftUI
+
+/// The first screen of the app: scan or paste a pairing link, confirm, then
+/// check the six digits against the Mac and wait for Allow.
+public struct PairingView: View {
+    @Bindable private var model: PairingModel
+
+    public init(model: PairingModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        NavigationStack {
+            Group {
+                switch model.phase {
+                case .confirming(let attempt):
+                    PairingConfirmation(link: attempt.link, onConnect: model.connect, onCancel: model.reset)
+                        .task { await watchExpiry() }
+                case .pairing(let attempt, let step):
+                    PairingProgress(link: attempt.link, step: step, onCancel: model.reset)
+                case .failed(.pinMismatch):
+                    EmptyState(
+                        systemImage: "exclamationmark.lock", title: "This is not your Mac",
+                        message: PairingFailure.pinMismatch.message
+                    ) {
+                        Button("Start over", action: model.reset).buttonStyle(.borderedProminent)
+                    }
+                default:
+                    start
+                }
+            }
+            .navigationTitle("Pair with your Mac")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .fullScreenCover(isPresented: scannerBinding) { scanner }
+    }
+
+    private var scannerBinding: Binding<Bool> {
+        Binding(
+            get: { model.phase == .scanning },
+            set: { if !$0 { model.stopScanning() } }
+        )
+    }
+
+    private var scanner: some View {
+        NavigationStack {
+            QRScannerView { model.handleScanned($0) }
+                .ignoresSafeArea()
+                .navigationTitle("Scan QR")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { model.stopScanning() }
+                    }
+                }
+        }
+    }
+
+    private var start: some View {
+        Form {
+            Section {
+                Text("On your Mac, open Settings, Mobile, Add device, then scan the code it shows.")
+                    .font(LaneworkFont.secondary)
+                    .foregroundStyle(Palette.secondaryText)
+                Button("Scan QR", systemImage: "qrcode.viewfinder") {
+                    Task { await model.startScanning() }
+                }
+            }
+            Section("Or paste the link") {
+                TextField("lanework://pair", text: $model.pastedText)
+                    .accessibilityIdentifier("pairing.link")
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.go)
+                    .onSubmit { model.submitPasted() }
+                Button("Continue") { model.submitPasted() }
+                    .accessibilityIdentifier("pairing.continue")
+                    .disabled(model.pastedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            if case .failed(let failure) = model.phase {
+                Section {
+                    Label(failure.message, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(Tone.critical.color)
+                        .font(LaneworkFont.secondary)
+                    if failure == .cameraDenied {
+                        Button("Open Settings") { Self.openSystemSettings() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func watchExpiry() async {
+        while !Task.isCancelled {
+            model.refreshExpiry()
+            try? await Task.sleep(for: .seconds(5))
+        }
+    }
+
+    private static func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
+/// Shows which desktop the link names. Never shows the code or the pin.
+private struct PairingConfirmation: View {
+    let link: PairingLink
+    let onConnect: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        Form {
+            Section("Desktop") {
+                LabeledContent("Name", value: link.name ?? link.host)
+                LabeledContent("Address", value: "\(link.host):\(link.port)")
+            }
+            Section {
+                Button("Connect", action: onConnect)
+                    .accessibilityIdentifier("pairing.connect")
+            } footer: {
+                Text("You will check six digits on your Mac before it lets this iPhone in.")
+            }
+            Section {
+                Button("Choose another link", role: .cancel, action: onCancel)
+            }
+        }
+    }
+}
+
+/// The running flow: connecting, waiting for the network, or the SAS and Allow.
+private struct PairingProgress: View {
+    let link: PairingLink
+    let step: PairingStep
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: Space.l) {
+            Spacer()
+            content
+            Spacer()
+            Button("Cancel", role: .cancel, action: onCancel)
+        }
+        .padding(Space.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.background)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch step {
+        case .connecting:
+            waiting(title: "Connecting to your Mac", message: "This takes a moment.")
+        case .allowingLocalNetwork:
+            waiting(
+                title: "Allow local network access",
+                message: "Tap Allow when iOS asks, so Lanework can find your Mac on this network.")
+        case .waitingForNetwork:
+            VStack(spacing: Space.m) {
+                Image(systemName: "wifi.slash")
+                    .font(.system(size: 36, weight: .light))
+                    .foregroundStyle(Palette.secondaryText)
+                    .accessibilityHidden(true)
+                Text("Waiting for the network").font(LaneworkFont.title)
+                Text(
+                    "Your Mac is not reachable. Check that both are on the same network or on Tailscale. "
+                        + "Trying again."
+                )
+                .font(LaneworkFont.secondary)
+                .foregroundStyle(Palette.secondaryText)
+                .multilineTextAlignment(.center)
+                ProgressView()
+            }
+        case .waitingForAllow(let sas):
+            VStack(spacing: Space.m) {
+                Text("Check these numbers").font(LaneworkFont.title)
+                Text(sas)
+                    .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
+                    .accessibilityLabel(sas.replacingOccurrences(of: " ", with: ", "))
+                    .accessibilityIdentifier("pairing.sas")
+                Text("They should match the numbers on your Mac. Then click Allow there.")
+                    .font(LaneworkFont.secondary)
+                    .foregroundStyle(Palette.secondaryText)
+                    .multilineTextAlignment(.center)
+                ProgressView()
+                Text("Waiting for \(link.name ?? link.host) to allow")
+                    .font(LaneworkFont.caption)
+                    .foregroundStyle(Palette.secondaryText)
+            }
+        }
+    }
+
+    private func waiting(title: String, message: String) -> some View {
+        VStack(spacing: Space.m) {
+            ProgressView()
+            Text(title).font(LaneworkFont.title)
+            Text(message)
+                .font(LaneworkFont.secondary)
+                .foregroundStyle(Palette.secondaryText)
+                .multilineTextAlignment(.center)
+        }
+    }
+}

@@ -8,11 +8,10 @@ this file is adapted from.
 
 ## Lanework board
 
-Cards for this repo will live on a Lanework board through the `lanework` MCP
-server. **The board does not exist yet: ask the user** to create it (and say
-which id to use) before tracking work. If the server is not connected, say so
-and stop rather than tracking the work another way (never as a local file).
-Once it exists, follow the server's instructions for writing cards and working
+Cards for this repo live on a Lanework board through the `lanework` MCP
+server (board id `bc29a54d-6d29-4ce9-9afb-30a91d9d917a`). If the server is not
+connected, say so and stop rather than tracking the work another way (never as
+a local file). Follow the server's instructions for writing cards and working
 them, and the lane order `todo` → `processing` → `review` → `done` (or
 `dropped`). Tick boxes only for what you verified yourself.
 

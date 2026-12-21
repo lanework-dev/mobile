@@ -1,0 +1,51 @@
+# Tests on demand and nightly, never on a push or a pull request (the iOS workflow builds and
+# lints those). Runs `mise run ios:test` (all six packages) and `mise run ios:uitest` (the
+# XCUITest smoke tests against the mock desktop) on the iOS Simulator.
+# Uses no secrets and no signing. The simulator is picked by name, not by id.
+name: iOS tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *" # nightly, 02:17 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-tests
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install tools
+        run: |
+          brew bundle --file ios/Brewfile
+          brew install mise
+          mise trust
+      - name: Pick an iPhone simulator by name
+        run: |
+          name=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | test("iOS"))] | sort_by(.key) | last
+            | .value[] | select(.name | startswith("iPhone")) | .name' | head -n 1)
+          [ -n "$name" ] || { echo "no iPhone simulator found" >&2; exit 1; }
+          echo "Using simulator: $name"
+          echo "LANEWORK_SIM_NAME=$name" >> "$GITHUB_ENV"
+      - name: Package tests
+        run: mise run ios:test
+      - name: UI smoke tests
+        if: ${{ !cancelled() }}
+        run: mise run ios:uitest
+      - name: Keep the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-logs
+          path: |
+            ios/.build/test-logs
+            ios/.build/uitest.xcresult
+          if-no-files-found: ignore

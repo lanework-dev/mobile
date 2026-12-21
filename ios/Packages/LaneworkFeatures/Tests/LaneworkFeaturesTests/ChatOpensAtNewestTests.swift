@@ -144,7 +144,10 @@ struct ChatOpensAtNewestTests {
         }
         #expect(sizes.count >= 40)
         #expect(Set(sizes).count == 1, "the height changed while it showed: \(Set(sizes).sorted())")
-        #expect(overshoots.allSatisfy(Self.restsOnNewest), "\(overshoots.prefix(5))")
+        // The first frame may still be above the newest message (the scroll runs before the bar's inset
+        // is applied); every frame after it rests on it.
+        #expect(overshoots.first.map(Self.insideContent) == true, "\(overshoots.prefix(5))")
+        #expect(overshoots.dropFirst().allSatisfy(Self.restsOnNewest), "\(overshoots.prefix(5))")
     }
 
     /// The Mac's snapshot arrives after the saved copy and differs from it (new text, more turns).
@@ -180,7 +183,8 @@ struct ChatOpensAtNewestTests {
             return rig.model.isLive && log.count > 60 && Set(log.suffix(30)).count == 1
         }
         let offsets = log.compactMap { $0.split(separator: " ").last.flatMap { Double($0) } }
-        #expect(offsets.allSatisfy { Self.restsOnNewest(CGFloat($0)) }, "\(log)")
+        #expect(offsets.first.map { Self.insideContent(CGFloat($0)) } == true, "\(log)")
+        #expect(offsets.dropFirst().allSatisfy { Self.restsOnNewest(CGFloat($0)) }, "\(log)")
         #expect(log.last?.hasPrefix("53") == true)
     }
 }

@@ -127,7 +127,7 @@ struct TranscriptView: View {
     /// Close under the agent's own bubble, further from the user's.
     private var typingGap: CGFloat {
         model.outgoing.isEmpty && model.state.turns.last?.role == .assistant
-            ? ChatSpacing.sameSender : ChatSpacing.newSender
+            ? ChatMetrics.intraGroupSpacing : ChatMetrics.interGroupSpacing
     }
 
     /// Words are arriving: the text itself shows the agent is working.
@@ -229,12 +229,12 @@ struct TranscriptView: View {
                     .padding(.top, Space.m)
             } else if model.isRunStatusUnknown {
                 Label("Connection lost. Status unknown.", systemImage: "wifi.slash")
-                    .font(LaneworkFont.secondary)
+                    .font(ChatMetrics.secondaryFont)
                     .foregroundStyle(Palette.secondaryText)
                     .padding(.top, typingGap)
             } else if model.state.isRunning, !isStreamingText {
                 TypingBubble()
-                    .padding(.trailing, 120)
+                    .chatBubbleWidth(.leading)
                     .padding(.top, typingGap)
                     .transition(.opacity)
             }

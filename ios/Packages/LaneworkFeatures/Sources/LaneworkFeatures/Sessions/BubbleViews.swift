@@ -84,11 +84,6 @@ enum ChatLayout {
     static func contextKey(_ row: ChatRow) -> String { "c-" + row.id }
 }
 
-/// Each side keeps about 20% of the row clear, so a bubble is at most ~80% wide.
-private let bubbleGutter: CGFloat = 72
-/// How far the agent's bubble stays from the right edge.
-private let agentGutter: CGFloat = 72
-
 struct ChatRowView: View {
     let row: ChatRow
     var revealed: Set<String> = []
@@ -115,22 +110,24 @@ struct ChatRowView: View {
                     retry: { retry(message) }, dismiss: { dismiss(message) })
             }
         }
-        .padding(.top, row.grouped ? ChatSpacing.sameSender : ChatSpacing.newSender)
+        .padding(.top, row.grouped ? ChatMetrics.intraGroupSpacing : ChatMetrics.interGroupSpacing)
     }
 }
 
 /// The user's message: a blue rounded bubble with white text, on the right, as in iMessage.
 struct MyBubble: View {
     let text: String
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = LaneworkFont.chatSize
 
     var body: some View {
         Text(text)
-            .font(.system(size: size))
+            .font(ChatMetrics.bodyFont)
+            .lineSpacing(ChatMetrics.lineSpacing)
             .foregroundStyle(Palette.onUserBubble)
-            .padding(.horizontal, ChatSpacing.bubbleH)
-            .padding(.vertical, ChatSpacing.bubbleV)
-            .background(Palette.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, ChatMetrics.bubblePaddingH)
+            .padding(.vertical, ChatMetrics.bubblePaddingV)
+            .background(
+                Palette.userBubble,
+                in: RoundedRectangle(cornerRadius: ChatMetrics.cornerRadius, style: .continuous))
     }
 }
 
@@ -140,9 +137,11 @@ struct AgentText: View {
 
     var body: some View {
         AssistantMarkdown(text: text)
-            .padding(.horizontal, ChatSpacing.bubbleH)
-            .padding(.vertical, ChatSpacing.bubbleV)
-            .background(Palette.agentBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, ChatMetrics.bubblePaddingH)
+            .padding(.vertical, ChatMetrics.bubblePaddingV)
+            .background(
+                Palette.agentBubble,
+                in: RoundedRectangle(cornerRadius: ChatMetrics.cornerRadius, style: .continuous))
     }
 }
 
@@ -158,7 +157,9 @@ private struct TurnRow: View {
         let envelope = LaneworkEnvelope.parse(turn.text, role: role)
         let contextKey = ChatLayout.contextKey(row)
         let hasContext = envelope.cards.contains { $0.kind == .context }
-        let content = VStack(alignment: turn.role == .user ? .trailing : .leading, spacing: Space.xs) {
+        let content = VStack(
+            alignment: turn.role == .user ? .trailing : .leading, spacing: ChatMetrics.intraGroupSpacing
+        ) {
             EnvelopeBlocks(envelope: envelope, role: role, showsContext: revealed.contains(contextKey))
             notes
         }
@@ -179,21 +180,13 @@ private struct TurnRow: View {
                 ) { Motion.perform(.snappy, reduceMotion: reduceMotion) { toggle(contextKey) } }
             }
         }
-        if turn.role == .user {
-            content
-                .padding(.leading, bubbleGutter)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        } else {
-            content
-                .padding(.trailing, agentGutter)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        content.chatBubbleWidth(turn.role == .user ? .trailing : .leading)
     }
 
     @ViewBuilder private var notes: some View {
         if turn.truncated {
             Text("Shortened on your Mac.")
-                .font(LaneworkFont.caption).foregroundStyle(Palette.secondaryText)
+                .font(ChatMetrics.captionFont).foregroundStyle(Palette.secondaryText)
         }
     }
 }
@@ -212,11 +205,10 @@ private struct StreamingTurnRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        VStack(alignment: .leading, spacing: ChatMetrics.intraGroupSpacing) {
             if shown > 0 { AgentText(text: String(buffer.text.prefix(shown))) }
         }
-        .padding(.trailing, agentGutter)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .chatBubbleWidth(.leading)
         .transaction { $0.animation = nil }
         .task {
             let frame = Duration.milliseconds(33)
@@ -239,22 +231,29 @@ struct TypingBubble: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { index in
-                    let wave = reduceMotion ? 0.5 : (sin(time * 4.2 - Double(index) * 0.9) + 1) / 2
-                    Circle()
-                        .fill(Palette.secondaryText)
-                        .frame(width: sizes[index], height: sizes[index])
-                        .opacity(0.35 + 0.45 * wave)
-                        .scaleEffect(0.85 + 0.2 * wave)
-                        .frame(width: 10, height: 10)
+            ZStack {
+                // One line of body text sets the height, so the dots sit in a bubble as tall as a
+                // one-line message.
+                Text(" ").font(ChatMetrics.bodyFont).hidden()
+                HStack(spacing: 5) {
+                    ForEach(0..<3, id: \.self) { index in
+                        let wave = reduceMotion ? 0.5 : (sin(time * 4.2 - Double(index) * 0.9) + 1) / 2
+                        Circle()
+                            .fill(Palette.secondaryText)
+                            .frame(width: sizes[index], height: sizes[index])
+                            .opacity(0.35 + 0.45 * wave)
+                            .scaleEffect(0.85 + 0.2 * wave)
+                            .frame(width: 10, height: 10)
+                    }
                 }
             }
         }
-        .padding(.horizontal, ChatSpacing.bubbleH)
-        .padding(.vertical, ChatSpacing.bubbleV + 3)
-        .background(Palette.agentBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, ChatMetrics.bubblePaddingH)
+        .padding(.vertical, ChatMetrics.bubblePaddingV)
+        .background(
+            Palette.agentBubble,
+            in: RoundedRectangle(cornerRadius: ChatMetrics.cornerRadius, style: .continuous)
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Working")
     }
@@ -340,7 +339,7 @@ struct OutgoingRow: View {
     let dismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: Space.xs) {
+        VStack(alignment: .trailing, spacing: ChatMetrics.intraGroupSpacing) {
             HStack(spacing: Space.s) {
                 if message.isFailed {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tone.critical.color)
@@ -360,13 +359,12 @@ struct OutgoingRow: View {
             }
             if showStatus { statusView }
         }
-        .padding(.leading, bubbleGutter)
-        .frame(maxWidth: .infinity, alignment: .trailing)
+        .chatBubbleWidth(.trailing)
     }
 
     @ViewBuilder private var statusView: some View {
         if let reason = message.failureReason {
-            VStack(alignment: .trailing, spacing: Space.xs) {
+            VStack(alignment: .trailing, spacing: ChatMetrics.intraGroupSpacing) {
                 Text(message.statusText).foregroundStyle(Tone.critical.color)
                 Text(reason).foregroundStyle(Palette.secondaryText).multilineTextAlignment(.trailing)
                 HStack(spacing: Space.m) {
@@ -376,11 +374,11 @@ struct OutgoingRow: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.tint)
             }
-            .font(LaneworkFont.caption)
+            .font(ChatMetrics.captionFont)
             .padding(.trailing, Space.xs)
         } else {
             Text(message.statusText)
-                .font(LaneworkFont.caption)
+                .font(ChatMetrics.captionFont)
                 .foregroundStyle(Palette.secondaryText)
                 .padding(.trailing, Space.xs)
         }

@@ -1,4 +1,5 @@
 import Foundation
+import LaneworkDesign
 import LaneworkProtocol
 import Testing
 
@@ -164,8 +165,8 @@ struct ComposerChromeTests {
     }
 
     @Test func bubblesGroupTightlyAndSeparateWhenTheSenderChanges() {
-        #expect(ChatSpacing.sameSender >= 2 && ChatSpacing.sameSender <= 4)
-        #expect(ChatSpacing.newSender >= 10 && ChatSpacing.newSender <= 12)
+        #expect(ChatMetrics.intraGroupSpacing >= 2 && ChatMetrics.intraGroupSpacing <= 4)
+        #expect(ChatMetrics.interGroupSpacing >= 10 && ChatMetrics.interGroupSpacing <= 12)
     }
 
     @Test func theSendButtonZoomsFromHalfSizeInUnderAQuarterSecondAndSoon() {

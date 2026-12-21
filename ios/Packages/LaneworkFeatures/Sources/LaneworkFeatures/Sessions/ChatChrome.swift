@@ -10,12 +10,38 @@ enum ChatInset {
     static let bottom: CGFloat = 8
 }
 
-/// Gaps between bubbles and the room inside them, as in Messages.
-enum ChatSpacing {
-    static let sameSender: CGFloat = 3
-    static let newSender: CGFloat = 11
-    static let bubbleH: CGFloat = 18
-    static let bubbleV: CGFloat = 13
+/// Puts a row's content on one side and caps it at `ChatMetrics.maxWidthFraction` of the row's
+/// width, so a bubble is never wider than that, on any screen or Dynamic Type size. It takes the
+/// whole row width itself, so the rows above and below line up.
+struct ChatBubbleWidth: Layout {
+    let side: HorizontalAlignment
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        guard let width = proposal.width else { return subview.sizeThatFits(proposal) }
+        let child = subview.sizeThatFits(.init(width: width * ChatMetrics.maxWidthFraction, height: nil))
+        return CGSize(width: width, height: child.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        guard let subview = subviews.first else { return }
+        let cap = bounds.width * ChatMetrics.maxWidthFraction
+        let child = subview.sizeThatFits(.init(width: cap, height: nil))
+        let width = min(child.width, cap)
+        let originX = side == .trailing ? bounds.maxX - width : bounds.minX
+        subview.place(
+            at: CGPoint(x: originX, y: bounds.minY), anchor: .topLeading,
+            proposal: .init(width: width, height: child.height))
+    }
+}
+
+extension View {
+    /// Keeps a bubble to its share of the row, on the right for mine, on the left for the agent's.
+    func chatBubbleWidth(_ side: HorizontalAlignment) -> some View {
+        ChatBubbleWidth(side: side) { self }
+    }
 }
 
 /// How the send button comes and goes: a short spring zoom, or a plain fade with Reduce Motion.

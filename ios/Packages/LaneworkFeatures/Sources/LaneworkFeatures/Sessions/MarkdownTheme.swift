@@ -8,14 +8,38 @@ import SwiftUI
 struct AssistantMarkdown: View {
     let text: String
     /// The body size at the current Dynamic Type setting; the theme's sizes are relative to it.
-    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = LaneworkFont.chatSize
+    @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = ChatMetrics.bodyPointSize
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
+    /// The link action from above (`safeLinks()`), for every link that is not a file path.
+    @Environment(\.openURL) private var outerOpenURL
+    @State private var copies = 0
 
     var body: some View {
-        Markdown(text)
+        let style = FileChipStyle(colorScheme: colorScheme, typeSize: typeSize, scale: displayScale)
+        // Inline code that names a file becomes an icon and a bold link that copies the path;
+        // see FilePathChip.swift. The icon is a bitmap, so the view is recreated when the look it
+        // was drawn for changes.
+        Markdown(FilePathChip.linkify(text))
             .markdownTheme(.lanework(bodySize: bodySize))
             // Agent text never loads a remote image; see SafeMarkdownProviders.swift.
-            .safeMarkdownImages()
+            .safeMarkdownImages(chipStyle: style)
+            .id(style)
             .textSelection(.enabled)
+            .environment(
+                \.openURL,
+                OpenURLAction { url in
+                    if let chip = FilePathChip.chip(from: url, scheme: FilePathChip.copyScheme) {
+                        SafePasteboard.copy(chip.path)
+                        copies += 1
+                    } else {
+                        outerOpenURL(url)
+                    }
+                    return .handled
+                }
+            )
+            .sensoryFeedback(.success, trigger: copies)
     }
 }
 
@@ -43,10 +67,15 @@ extension Theme {
             }
             .code {
                 FontFamilyVariant(.monospaced)
-                FontSize(.em(0.88))
+                FontSize(.em(ChatMetrics.codeSizeRatio))
                 BackgroundColor(QuietFill.inset)
             }
-            .strong { FontWeight(.semibold) }
+            // A file path is a bold link (FilePathChip.linkify): the link makes it tappable and
+            // the bold text takes the plain text colour, so it is not link blue.
+            .strong {
+                FontWeight(.semibold)
+                ForegroundColor(.primary)
+            }
             .emphasis { FontStyle(.italic) }
             .link { ForegroundColor(.accentColor) }
     }
@@ -66,22 +95,22 @@ extension Theme {
             .paragraph { configuration in
                 configuration.label
                     .fixedSize(horizontal: false, vertical: true)
-                    .relativeLineSpacing(.em(0.15))
-                    .markdownMargin(top: 0, bottom: Space.s + Space.xs)
+                    .lineSpacing(ChatMetrics.lineSpacing)
+                    .markdownMargin(top: 0, bottom: ChatMetrics.blockSpacing)
             }
             .blockquote { configuration in
                 configuration.label
                     .markdownTextStyle { ForegroundColor(.secondary) }
-                    .padding(.leading, Space.s + Space.xs)
+                    .padding(.leading, ChatMetrics.blockSpacing)
                     .overlay(alignment: .leading) {
                         Rectangle().fill(Color(uiColor: .separator)).frame(width: 3)
                     }
-                    .markdownMargin(top: 0, bottom: Space.s + Space.xs)
+                    .markdownMargin(top: 0, bottom: ChatMetrics.blockSpacing)
             }
-            .list { $0.label.markdownMargin(top: 0, bottom: Space.s + Space.xs) }
-            .listItem { $0.label.markdownMargin(top: .em(0.2)) }
+            .list { $0.label.markdownMargin(top: 0, bottom: ChatMetrics.blockSpacing) }
+            .listItem { $0.label.markdownMargin(top: ChatMetrics.listItemSpacing) }
             .thematicBreak {
-                Divider().markdownMargin(top: Space.s, bottom: Space.s)
+                Divider().markdownMargin(top: ChatMetrics.blockSpacing, bottom: ChatMetrics.blockSpacing)
             }
     }
 
@@ -91,16 +120,16 @@ extension Theme {
                 ScrollView(.horizontal, showsIndicators: false) {
                     configuration.label
                         .fixedSize(horizontal: true, vertical: true)
-                        .relativeLineSpacing(.em(0.15))
+                        .lineSpacing(ChatMetrics.lineSpacing)
                         .markdownTextStyle {
                             FontFamilyVariant(.monospaced)
-                            FontSize(.em(0.85))
+                            FontSize(.em(ChatMetrics.codeSizeRatio))
                         }
-                        .padding(Space.s + Space.xs)
+                        .padding(ChatMetrics.codeBlockPadding)
                 }
                 .background(QuietFill.inset)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.m))
-                .markdownMargin(top: 0, bottom: Space.s + Space.xs)
+                .markdownMargin(top: 0, bottom: ChatMetrics.blockSpacing)
             }
             .table { configuration in
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -110,16 +139,16 @@ extension Theme {
                         .markdownTableBackgroundStyle(
                             .alternatingRows(Color.clear, QuietFill.inset))
                 }
-                .markdownMargin(top: 0, bottom: Space.s + Space.xs)
+                .markdownMargin(top: 0, bottom: ChatMetrics.blockSpacing)
             }
             .tableCell { configuration in
                 configuration.label
                     .markdownTextStyle {
                         if configuration.row == 0 { FontWeight(.semibold) }
-                        FontSize(.em(0.9))
+                        FontSize(.em(ChatMetrics.codeSizeRatio))
                     }
-                    .padding(.vertical, Space.xs + 1)
-                    .padding(.horizontal, Space.s + Space.xs)
+                    .padding(.vertical, ChatMetrics.listItemSpacing)
+                    .padding(.horizontal, ChatMetrics.codeBlockPadding)
             }
     }
 
@@ -132,6 +161,6 @@ extension Theme {
                 FontSize(.em(size))
                 if secondary { ForegroundColor(.secondary) }
             }
-            .markdownMargin(top: Space.s, bottom: Space.s)
+            .markdownMargin(top: ChatMetrics.blockSpacing, bottom: ChatMetrics.headingSpacingBelow)
     }
 }

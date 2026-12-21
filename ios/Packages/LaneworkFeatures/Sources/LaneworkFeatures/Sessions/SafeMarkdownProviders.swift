@@ -19,8 +19,16 @@ struct BlockedImageProvider: ImageProvider {
 
 /// Draws an image inside a line of text as a photo glyph. Never fetches.
 struct BlockedInlineImageProvider: InlineImageProvider {
+    /// How to draw file chips (`FilePathChip.linkify`); nil leaves them as the glyph.
+    var chipStyle: FileChipStyle?
+
     func image(with url: URL, label: String) async throws -> Image {
-        BlockedImage.inlineGlyph
+        // The icon of a file chip: drawn on the phone from the path in the URL, no network. Never throws,
+        // since one failure would drop every image of the paragraph.
+        if let chip = FilePathChip.chip(from: url, scheme: FilePathChip.iconScheme), let chipStyle {
+            return await FileChipImage.image(for: chip, style: chipStyle)
+        }
+        return BlockedImage.inlineGlyph
     }
 }
 
@@ -77,10 +85,10 @@ enum SafeLink {
 
 extension View {
     /// Renders markdown without loading any remote image.
-    func safeMarkdownImages() -> some View {
+    func safeMarkdownImages(chipStyle: FileChipStyle? = nil) -> some View {
         self
             .markdownImageProvider(BlockedImageProvider())
-            .markdownInlineImageProvider(BlockedInlineImageProvider())
+            .markdownInlineImageProvider(BlockedInlineImageProvider(chipStyle: chipStyle))
     }
 }
 

@@ -89,3 +89,34 @@ struct PageColourTests {
         )
     }
 }
+
+struct ChatMetricsTests {
+    @Test func bubblePaddingAndRadiusAreCompactAndEven() {
+        #expect((10...14).contains(ChatMetrics.bubblePaddingH))
+        #expect((6...9).contains(ChatMetrics.bubblePaddingV))
+        #expect(ChatMetrics.bubblePaddingH > ChatMetrics.bubblePaddingV)
+        #expect((16...22).contains(ChatMetrics.cornerRadius))
+    }
+
+    @Test func bubblesTakeAboutThreeQuartersOfTheRow() {
+        #expect((0.7...0.8).contains(ChatMetrics.maxWidthFraction))
+    }
+
+    @Test func groupsAreTightAndSendersApart() {
+        #expect((2...3).contains(ChatMetrics.intraGroupSpacing))
+        #expect((10...12).contains(ChatMetrics.interGroupSpacing))
+        #expect(ChatMetrics.intraGroupSpacing < ChatMetrics.interGroupSpacing)
+    }
+
+    @Test func bodyIsSeventeenAndCodeIsOnePointSmaller() {
+        #expect(ChatMetrics.bodyPointSize == 17)
+        #expect(abs(ChatMetrics.codeSizeRatio * ChatMetrics.bodyPointSize - 16) < 0.001)
+        #expect(ChatMetrics.lineSpacing >= 0 && ChatMetrics.lineSpacing <= 2)
+    }
+
+    @Test func markdownBlocksSitFartherApartThanListItems() {
+        #expect(ChatMetrics.listItemSpacing < ChatMetrics.blockSpacing)
+        #expect(ChatMetrics.headingSpacingBelow <= ChatMetrics.blockSpacing)
+        #expect(ChatMetrics.blockSpacing <= ChatMetrics.interGroupSpacing)
+    }
+}

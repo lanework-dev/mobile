@@ -201,7 +201,7 @@ struct AnsweredToast: View {
         return VStack(spacing: Space.m) {
             Spacer()
             ApprovalToast(model: model, card: card)
-            TypingBubble().padding(.trailing, 120)
+            TypingBubble().chatBubbleWidth(.leading)
         }
         .padding()
         .background(Palette.canvas)

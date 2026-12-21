@@ -51,9 +51,6 @@ public enum LaneworkFont {
     public static let body = Font.body
     public static let secondary = Font.subheadline
     public static let caption = Font.caption
-    /// The conversation's text size in points at the default Dynamic Type setting. Views scale it
-    /// with `@ScaledMetric(relativeTo: .body)`.
-    public static let chatSize: CGFloat = 18
     public static let badge = Font.caption.weight(.medium)
     public static let largeTitle = Font.largeTitle
     public static let headline = Font.headline

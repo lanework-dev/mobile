@@ -33,6 +33,10 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
     public internal(set) var notice: String?
     public internal(set) var isSending = false
     public internal(set) var isStopping = false
+    /// A clear or wrap-up is under way: the conversation takes no send or stop until it ends.
+    public var isFrozen = false
+    /// Nothing can be sent: a conductor or terminal runs it, or the phone froze it.
+    public var isReadOnly: Bool { row.isReadOnly || isFrozen }
     /// Show the tasks and the Lanework context of every message. Kept here so the chat and its
     /// details screen, two routes, read and set the same switch.
     public var showsAllTasks = false
@@ -73,14 +77,14 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
     public var freshnessLabel: String? { FreshnessLabel.text(live: isLive, asOf: confirmedAt, now: now()) }
 
     public var canSend: Bool {
-        !row.isReadOnly && !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isReadOnly && !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The engine's last known state says running, but the link is down: the Mac may have finished
     /// since. The typing bubble must not spin on a copy that cannot change.
     public var isRunStatusUnknown: Bool { state.isRunning && !isLive }
 
-    public var canStop: Bool { !row.isReadOnly && isLive && state.isRunning && !isStopping }
+    public var canStop: Bool { !isReadOnly && isLive && state.isRunning && !isStopping }
 
     // MARK: Running
 

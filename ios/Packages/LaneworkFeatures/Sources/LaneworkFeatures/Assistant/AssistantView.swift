@@ -26,7 +26,8 @@ public struct AssistantView: View {
             selectedProjectId: model.selectedProjectId,
             needsYouCount: approvals?.count ?? 0,
             isSwitchingProject: model.isSwitchingProject,
-            onReload: canReload ? { await model.refresh() } : nil
+            onReload: canReload ? { await model.refresh() } : nil,
+            commands: model.commands
         )
     }
 
@@ -52,12 +53,18 @@ public struct AssistantView: View {
             // carried over to the next chat the reader switches to.
             .id(ObjectIdentifier(transcript))
             .task(id: TranscriptKey(transcript)) { await transcript.run() }
+            .task(id: ObjectIdentifier(model)) { await model.commands.listen() }
             .safeAreaInset(edge: .top, spacing: 0) {
                 let link = ConnectionBannerState(isLive: model.isLive, asOf: transcript.confirmedAt)
                 if link.isVisible {
                     ConnectionStrip(link)
                         .padding(.horizontal, Space.m)
                         .padding(.vertical, Space.s)
+                }
+                if let handoff = model.commands.handoff {
+                    AssistantHandoffCard(summary: handoff) { model.commands.dismissHandoff() }
+                        .padding(.horizontal, Space.m)
+                        .padding(.bottom, Space.xs)
                 }
             }
         } else if case .ready = model.phase {

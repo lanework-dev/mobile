@@ -12,6 +12,8 @@ struct AssistantHomeChrome {
     /// Opens the conversation's details (a pushed screen); nil where there is no conversation yet.
     var onOpenDetails: (() -> Void)?
     var onReload: (() async -> Void)?
+    /// The "/" commands; nil where the chat is not the Assistant's.
+    var commands: AssistantCommands?
 
     var selectedProjectName: String {
         if let id = selectedProjectId, let match = projects.first(where: { $0.id == id }) {

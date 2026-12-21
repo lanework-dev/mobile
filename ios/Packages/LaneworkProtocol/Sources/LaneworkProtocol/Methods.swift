@@ -26,6 +26,10 @@ public enum MobileMethod: WireEnum {
     case assistantOpen
     /// Create the Assistant's conversation when the Mac has none (contracts 0.11.0).
     case assistantStart
+    /// Start a fresh Assistant conversation (contracts 0.12.0).
+    case assistantClear
+    /// Write a handoff, then start fresh (contracts 0.12.0).
+    case assistantWrapup
     /// The board.
     case boardView
     /// One card's detail.
@@ -40,7 +44,8 @@ public enum MobileMethod: WireEnum {
         [
             .hello, .ping, .projectsList, .sessionsList, .sessionsSubscribe, .sessionsUnsubscribe,
             .sessionsEarlier, .sessionsSend, .sessionsStop, .permissionAnswer, .needsList,
-            .assistantOpen, .assistantStart, .boardView, .boardCard, .deviceRevoke,
+            .assistantOpen, .assistantStart, .assistantClear, .assistantWrapup, .boardView, .boardCard,
+            .deviceRevoke,
         ]
     }
 
@@ -60,6 +65,8 @@ public enum MobileMethod: WireEnum {
         case .needsList: "needs.list"
         case .assistantOpen: "assistant.open"
         case .assistantStart: "assistant.start"
+        case .assistantClear: "assistant.clear"
+        case .assistantWrapup: "assistant.wrapup"
         case .boardView: "board.view"
         case .boardCard: "board.card"
         case .deviceRevoke: "device.revoke"
@@ -76,7 +83,7 @@ public enum MobileMethod: WireEnum {
             .sessionsRead
         case .sessionsSend, .sessionsStop: .sessionsWrite
         case .permissionAnswer: .permissionsAnswer
-        case .assistantOpen, .assistantStart: .assistantChat
+        case .assistantOpen, .assistantStart, .assistantClear, .assistantWrapup: .assistantChat
         case .boardView, .boardCard: .boardRead
         }
     }
@@ -94,6 +101,8 @@ public enum MobileMethod: WireEnum {
         case .needsList: Capability.needs
         case .assistantOpen: Capability.assistant
         case .assistantStart: Capability.assistantStart
+        case .assistantClear: Capability.assistantClear
+        case .assistantWrapup: Capability.assistantWrapup
         case .boardView, .boardCard: Capability.boardRead
         case .deviceRevoke: Capability.deviceRevoke
         }
@@ -102,7 +111,8 @@ public enum MobileMethod: WireEnum {
     /// Whether the frame carries a `CommandProof` (a Secure Enclave signature).
     public var requiresProof: Bool {
         self == .sessionsSend || self == .sessionsStop || self == .permissionAnswer
-            || self == .deviceRevoke || self == .assistantStart
+            || self == .deviceRevoke || self == .assistantStart || self == .assistantClear
+            || self == .assistantWrapup
     }
 }
 

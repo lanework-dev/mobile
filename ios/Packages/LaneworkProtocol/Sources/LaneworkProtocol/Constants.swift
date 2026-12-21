@@ -18,6 +18,10 @@ public enum Capability {
     public static let assistant = "assistant"
     /// Create the Assistant's conversation. Older desktops do not list it: keep `assistant.open` only.
     public static let assistantStart = "assistant.start"
+    /// Clear the Assistant: a fresh conversation. Older desktops do not list it.
+    public static let assistantClear = "assistant.clear"
+    /// Wrap up the Assistant: a handoff, then a fresh conversation. Also names `assistant_wrapped`.
+    public static let assistantWrapup = "assistant.wrapup"
     /// The board, read only.
     public static let boardRead = "board.read"
     /// The device unpairs itself. Older desktops do not list it: skip the call.
@@ -25,10 +29,12 @@ public enum Capability {
 
     /// What this phone names in `hello`. The desktop sends an event only when the phone named its
     /// capability (`MOBILE_EVENTS` in the contracts): `transcript` needs `sessions.read`, and
-    /// `permission`, `permission_done` and `needs` need `needs`. Name only what the app uses:
+    /// `permission`, `permission_done` and `needs` need `needs`, and `assistant_wrapped` needs
+    /// `assistant.wrapup`. Name only what the app uses:
     /// `board.read` stays out until the phone has a board screen (least privilege).
     public static let phone: [String] = [
         core, sessionsRead, sessionsSend, sessionsStop, permissionsAnswer, needs,
+        assistantWrapup,
     ]
 
     /// Whether `capabilities` names `capability`. Unknown names are not errors.

@@ -64,6 +64,7 @@ struct TranscriptView: View {
         } message: {
             Text("The agent stops what it is doing. You can send it a new message afterwards.")
         }
+        .modifier(CommandConfirmations(commands: assistantChrome?.commands))
         .onChange(of: shell?.coversHome ?? false) { _, open in handleSettings(open: open) }
         // Links in agent text open only for http(s), after the reader sees the host.
         .safeLinks()
@@ -125,7 +126,7 @@ struct TranscriptView: View {
     }
 
     /// Close under the agent's own bubble, further from the user's.
-    private var typingGap: CGFloat {
+    var typingGap: CGFloat {
         model.outgoing.isEmpty && model.state.turns.last?.role == .assistant
             ? ChatMetrics.intraGroupSpacing : ChatMetrics.interGroupSpacing
     }
@@ -232,6 +233,8 @@ struct TranscriptView: View {
                     .font(ChatMetrics.secondaryFont)
                     .foregroundStyle(Palette.secondaryText)
                     .padding(.top, typingGap)
+            } else if assistantChrome?.commands?.isWrappingUp == true {
+                wrappingRow
             } else if model.state.isRunning, !isStreamingText {
                 TypingBubble()
                     .chatBubbleWidth(.leading)
@@ -276,6 +279,7 @@ struct TranscriptView: View {
                 AnsweredToast(model: approvals)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            commandsArea
             if let notice = model.notice {
                 Label(notice, systemImage: "exclamationmark.triangle")
                     .font(LaneworkFont.secondary)

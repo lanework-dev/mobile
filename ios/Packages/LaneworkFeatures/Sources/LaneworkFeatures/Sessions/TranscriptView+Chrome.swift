@@ -110,7 +110,7 @@ extension TranscriptView {
                 focus: $composing,
                 suggestions: isEmptyAssistantHome
                     ? AssistantGreeting.suggestions(projectName: chrome.suggestionProjectName) : [],
-                onSend: { Task { await model.send() } },
+                onSend: { sendOrRunCommand(chrome) },
                 onStop: { confirmingStop = true }
             )
         } else {
@@ -174,5 +174,94 @@ extension TranscriptView {
         .padding(.trailing, model.canSend || offersStop ? Self.buttonInset : Space.m)
         .frame(minHeight: GlassTokens.composerMinHeight)
         .laneGlass(in: Self.fieldShape, fallback: AnyShapeStyle(.thinMaterial))
+    }
+}
+
+extension TranscriptView {
+    /// A draft that is exactly a command the Mac has runs it; anything else is a message.
+    func sendOrRunCommand(_ chrome: AssistantHomeChrome) {
+        if let commands = chrome.commands,
+            let command = AssistantSlashCommand.exact(model.draft, among: commands.available) {
+            model.draft = ""
+            Task { await commands.choose(command) }
+        } else {
+            Task { await model.send() }
+        }
+    }
+
+    /// The commands the draft is typing toward; none unless it starts with "/".
+    var slashMatches: [AssistantSlashCommand] {
+        guard let commands = assistantChrome?.commands else { return [] }
+        return AssistantSlashCommand.matching(model.draft, among: commands.available)
+    }
+}
+
+extension TranscriptView {
+    /// The "/" list and the last command's notice, above the field.
+    @ViewBuilder var commandsArea: some View {
+        if let commands = assistantChrome?.commands {
+            if !slashMatches.isEmpty {
+                AssistantSlashList(commands: slashMatches) { command in
+                    model.draft = ""
+                    Task { await commands.choose(command) }
+                }
+            }
+            if let notice = commands.notice {
+                HStack(spacing: Space.s) {
+                    Label(notice, systemImage: "exclamationmark.triangle")
+                        .font(LaneworkFont.secondary)
+                        .foregroundStyle(Tone.critical.color)
+                    if commands.retryable != nil {
+                        Button("Retry") { Task { await commands.retry() } }
+                            .font(LaneworkFont.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Shown in the list while the Assistant writes the handoff.
+    var wrappingRow: some View {
+        Label {
+            Text("Wrapping up\u{2026}")
+        } icon: {
+            ProgressView().controlSize(.small)
+        }
+        .font(ChatMetrics.secondaryFont)
+        .foregroundStyle(Palette.secondaryText)
+        .padding(.top, typingGap)
+    }
+}
+
+/// Asks before `/clear` and `/wrap up`. Cancel (or a tap outside) sends nothing.
+struct CommandConfirmations: ViewModifier {
+    let commands: AssistantCommands?
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                "Clear this conversation?",
+                isPresented: Binding(
+                    get: { commands?.confirmingClear ?? false },
+                    set: { commands?.confirmingClear = $0 })
+            ) {
+                Button("Clear", role: .destructive) { Task { await commands?.confirmClear() } }
+                    .accessibilityIdentifier("assistant.confirm.clear")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Starts a new conversation. The current one stays on your Mac.")
+            }
+            .alert(
+                "Wrap up this conversation?",
+                isPresented: Binding(
+                    get: { commands?.confirmingWrapup ?? false },
+                    set: { commands?.confirmingWrapup = $0 })
+            ) {
+                Button("Wrap up") { Task { await commands?.confirmWrapup() } }
+                    .accessibilityIdentifier("assistant.confirm.wrapup")
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Wrap up uses one Assistant turn and starts a new conversation")
+            }
     }
 }

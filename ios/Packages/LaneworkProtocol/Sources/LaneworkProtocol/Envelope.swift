@@ -29,6 +29,8 @@ public enum ErrorCode: WireEnum {
     case tooLarge
     /// The desktop failed; nothing more is said.
     case `internal`
+    /// The Assistant is answering; try again when it is done (contracts 0.12.0).
+    case busy
     /// A code this build does not know.
     case unknown(String)
 
@@ -37,7 +39,7 @@ public enum ErrorCode: WireEnum {
         [
             .unauthorized, .forbiddenScope, .rateLimited, .gone, .managed, .worker, .terminal,
             .notReady, .invalid, .unsupportedCapability, .unsupportedMethod, .revoked, .tooLarge,
-            .internal,
+            .internal, .busy,
         ]
     }
 
@@ -58,6 +60,7 @@ public enum ErrorCode: WireEnum {
         case .revoked: "revoked"
         case .tooLarge: "too_large"
         case .internal: "internal"
+        case .busy: "busy"
         case .unknown(let raw): raw
         }
     }

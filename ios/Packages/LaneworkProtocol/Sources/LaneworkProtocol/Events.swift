@@ -74,6 +74,20 @@ public struct ClosingEvent: Codable, Hashable, Sendable {
     public var reason: ClosingReason
 }
 
+/// How a wrap-up ended (`assistant_wrapped`), sent once to the device that asked.
+public struct AssistantWrappedEvent: Codable, Hashable, Sendable {
+    /// The wrap-up's idempotency key.
+    public var clientId: String
+    /// The new conversation, on success.
+    public var conversation: String?
+    /// The conversation it replaced, on success.
+    public var previous: String?
+    /// The handoff, on success.
+    public var summary: String?
+    /// Why it ended without a handoff; the old conversation stays.
+    public var error: ErrorBody?
+}
+
 /// A typed view of an ``EventFrame``.
 public enum MobileEvent: Sendable, Hashable {
     /// `transcript`, with the frame's subscription and cursor.
@@ -88,6 +102,8 @@ public enum MobileEvent: Sendable, Hashable {
     case endpointChanged(EndpointChangedEvent)
     /// `closing`.
     case closing(ClosingEvent)
+    /// `assistant_wrapped`.
+    case assistantWrapped(AssistantWrappedEvent)
     /// An event name this build does not know: ignore it.
     case unknown(name: String)
 
@@ -101,6 +117,7 @@ public enum MobileEvent: Sendable, Hashable {
         case "needs": self = .needs(try frame.data.decoded())
         case "endpoint_changed": self = .endpointChanged(try frame.data.decoded())
         case "closing": self = .closing(try frame.data.decoded())
+        case "assistant_wrapped": self = .assistantWrapped(try frame.data.decoded())
         default: self = .unknown(name: frame.event)
         }
     }

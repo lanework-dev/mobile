@@ -33,6 +33,8 @@ public final class AssistantModel {
     /// The Mac can create the Assistant itself (`assistant.start`) and a project is there to start.
     public private(set) var canStart = false
     public private(set) var start: StartState = .idle
+    /// The "/" commands and their state.
+    public let commands: AssistantCommands
 
     private let desktopId: String
     private let backend: any AssistantBackend
@@ -70,6 +72,14 @@ public final class AssistantModel {
         self.sessionsBackend = sessionsBackend
         self.cache = cache
         self.now = now
+        commands = AssistantCommands(backend: backend, now: now)
+        commands.attach(
+            AssistantCommands.Context(
+                project: { [weak self] in self.flatMap { $0.selectedProjectId ?? $0.projects.first?.id } },
+                isLive: { [weak self] in self?.isLive ?? false },
+                isAnswering: { [weak self] in self?.transcript?.state.isRunning ?? false },
+                show: { [weak self] project, conversation in await self?.show(project, conversation) },
+                freeze: { [weak self] frozen in self?.transcript?.isFrozen = frozen }))
     }
 
     /// Loads any cached Assistant conversation, then resolves it live whenever the socket connects.
@@ -118,6 +128,7 @@ public final class AssistantModel {
             } else {
                 await openFirstAvailable(in: fetchedProjects)
             }
+            await commands.refresh()
         } catch {
             if transcript == nil { phase = .failed(SessionsMessage.text(for: error)) }
         }
@@ -269,6 +280,15 @@ public final class AssistantModel {
             transcript = nil
             phase = .failed(SessionsMessage.text(for: error))
         }
+    }
+}
+
+extension AssistantModel {
+    /// A clear or wrap-up made a new conversation: show it, empty, and drop the old one.
+    func show(_ project: String, _ conversation: String) async {
+        openEpoch += 1
+        isSwitchingProject = false
+        await applyOpened(project: project, conversation: conversation)
     }
 
     private func makeTranscript(project: String, conversation: String) -> TranscriptModel {

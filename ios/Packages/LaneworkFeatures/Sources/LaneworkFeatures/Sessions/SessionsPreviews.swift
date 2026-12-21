@@ -153,6 +153,11 @@
         }
         func replaceProjects(desktopId: String, _ items: [ProjectItem], at date: Date) async throws {}
         func projects(desktopId: String) async throws -> [ProjectItem] { [] }
+        func saveAssistantConversation(
+            desktopId: String, project: String, conversation: String, at date: Date
+        ) async throws {}
+        func assistantConversation(desktopId: String) async throws -> CachedAssistantConversation? { nil }
+        func clearAssistantConversation(desktopId: String, at date: Date) async throws {}
         func storeSnapshot(desktopId: String, conversation: String, snapshot: WireSnapshot, at date: Date)
             async throws
         {}

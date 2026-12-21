@@ -47,15 +47,16 @@
     }
 
     #Preview("Approvals, light") {
-        ApprovalsView(model: previewModel(connected: true)).preferredColorScheme(.light)
+        NavigationStack { ApprovalsView(model: previewModel(connected: true)) }.preferredColorScheme(.light)
     }
 
     #Preview("Approvals, dark") {
-        ApprovalsView(model: previewModel(connected: true)).preferredColorScheme(.dark)
+        NavigationStack { ApprovalsView(model: previewModel(connected: true)) }.preferredColorScheme(.dark)
     }
 
     #Preview("Approvals empty, light") {
-        ApprovalsView(model: previewModel(connected: true, cards: [])).preferredColorScheme(.light)
+        NavigationStack { ApprovalsView(model: previewModel(connected: true, cards: [])) }
+            .preferredColorScheme(.light)
     }
 
     #Preview("Approval detail, light") {
@@ -85,5 +86,5 @@
         }
         .preferredColorScheme(.light)
     }
-    // swiftlint:enable opening_brace
+// swiftlint:enable opening_brace
 #endif

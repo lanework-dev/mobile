@@ -41,6 +41,13 @@ public struct PinnedDesktop: Codable, Equatable, Sendable {
             deviceId: deviceId, dnsName: dnsName)
     }
 
+    /// The same desktop under a name the person chose. Kept on this phone only.
+    public func renamed(to name: String) -> PinnedDesktop {
+        PinnedDesktop(
+            desktopId: desktopId, name: name, spkiPin: spkiPin, host: host, port: port,
+            deviceId: deviceId, dnsName: dnsName)
+    }
+
     /// Hosts to try in order: the MagicDNS name first, then the address.
     public var hosts: [String] {
         [dnsName, host].compactMap { $0 }.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }

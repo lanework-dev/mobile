@@ -15,68 +15,73 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            Form {
-                Section("Connection") {
-                    if case .stopped(let reason) = model.connection, reason.isRemoval {
-                        // Removed is not unreachable: no banner, no freshness row, no retry.
-                        Label(StopReason.removedTitle, systemImage: "iphone")
-                            .font(LaneworkFont.body)
+        Form {
+            Section("Connection") {
+                if case .stopped(let reason) = model.connection, reason.isRemoval {
+                    // Removed is not unreachable: no banner, no freshness row, no retry.
+                    Label(StopReason.removedTitle, systemImage: "iphone")
+                        .font(LaneworkFont.body)
+                    Text(reason.message)
+                        .font(LaneworkFont.secondary)
+                        .foregroundStyle(Palette.secondaryText)
+                    Button("Pair again") { confirmingUnpair = true }
+                } else {
+                    ConnectionBanner(model.banner)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                    if case .stopped(let reason) = model.connection {
                         Text(reason.message)
                             .font(LaneworkFont.secondary)
-                            .foregroundStyle(Palette.secondaryText)
-                        Button("Pair again") { confirmingUnpair = true }
-                    } else {
-                        ConnectionBanner(model.banner)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                        if case .stopped(let reason) = model.connection {
-                            Text(reason.message)
-                                .font(LaneworkFont.secondary)
-                                .foregroundStyle(Tone.critical.color)
-                            if reason.canRetry {
-                                Button("Try again") { Task { await model.retryConnection() } }
-                            }
+                            .foregroundStyle(Tone.critical.color)
+                        if reason.canRetry {
+                            Button("Try again") { Task { await model.retryConnection() } }
                         }
                     }
                 }
-                Section("Desktop") {
-                    LabeledContent("Name", value: desktop.name)
-                    LabeledContent("Address", value: "\(desktop.host):\(desktop.port)")
-                    if let dns = desktop.dnsName {
-                        LabeledContent("Network name", value: dns)
-                    }
+            }
+            Section("Desktop") {
+                LabeledContent("Name", value: desktop.name)
+                LabeledContent("Address", value: "\(desktop.host):\(desktop.port)")
+                if let dns = desktop.dnsName {
+                    LabeledContent("Network name", value: dns)
                 }
-                Section {
-                    Button("Unpair", role: .destructive) { confirmingUnpair = true }
-                    if model.unpairFailed {
-                        Text("Could not remove everything. Try again.")
-                            .font(LaneworkFont.secondary)
-                            .foregroundStyle(Tone.critical.color)
-                    }
-                } footer: {
-                    Text(
-                        "This removes the saved data and the pairing from this iPhone. "
-                            + "A Mac with the latest Lanework also removes this phone from its Devices list. "
-                            + "Otherwise, remove it from the Devices list on your Mac."
-                    )
+                NavigationLink {
+                    DesktopsScreen(model: model)
+                } label: {
+                    Text(model.desktops.count > 1 ? "Switch or add desktop" : "Add another desktop")
                 }
             }
-            .navigationTitle("Settings")
-            .confirmationDialog(
-                "Unpair from \(desktop.name)?", isPresented: $confirmingUnpair, titleVisibility: .visible
-            ) {
-                Button("Unpair", role: .destructive) { Task { await model.unpair() } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
+            Section {
+                Button("Unpair this desktop", role: .destructive) { confirmingUnpair = true }
+                if model.unpairFailed {
+                    Text("Could not remove everything. Try again.")
+                        .font(LaneworkFont.secondary)
+                        .foregroundStyle(Tone.critical.color)
+                }
+            } footer: {
                 Text(
-                    "Saved sessions and queued messages on this iPhone are deleted. "
-                        + "If your Mac is connected and up to date, it removes this phone from its "
-                        + "Devices list too. "
-                        + "Otherwise, remove it from the Devices list on your Mac, or it stays listed. "
-                        + "You can pair again later."
+                    "This removes this desktop's saved data and pairing from this iPhone. "
+                        + "Other desktops stay paired. "
+                        + "A Mac with the latest Lanework also removes this phone from its Devices list. "
+                        + "Otherwise, remove it from the Devices list on your Mac."
                 )
             }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "Unpair from \(desktop.name)?", isPresented: $confirmingUnpair, titleVisibility: .visible
+        ) {
+            Button("Unpair", role: .destructive) { Task { await model.unpair() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "Saved sessions and queued messages on this iPhone are deleted. "
+                    + "If your Mac is connected and up to date, it removes this phone from its "
+                    + "Devices list too. "
+                    + "Otherwise, remove it from the Devices list on your Mac, or it stays listed. "
+                    + "You can pair again later."
+            )
         }
     }
 }

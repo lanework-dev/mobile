@@ -5,29 +5,47 @@ import SwiftUI
 /// The Sessions tab: the list, and a transcript for the row you open.
 public struct SessionsView: View {
     private let model: SessionsListModel
+    private let desktops: AppModel?
+    @State private var showingDesktops = false
+    @State private var showingApprovals = false
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: SessionsListModel) {
+    /// With `desktops` the header shows the current desktop's name and a small chevron, and a tap
+    /// pushes the desktop switcher. Without it the header reads "Sessions".
+    public init(model: SessionsListModel, desktops: AppModel? = nil) {
         self.model = model
+        self.desktops = desktops
     }
 
     public var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle("Sessions")
-                .toolbar {
-                    if let approvals = model.approvals {
-                        ToolbarItem(placement: .topBarTrailing) { ApprovalsButton(model: approvals) }
+        content
+            .navigationTitle("Sessions")
+            .navigationBarTitleDisplayMode(desktops == nil ? .automatic : .inline)
+            .toolbar {
+                if let desktops, let name = desktops.selectedDesktop?.name {
+                    ToolbarItem(placement: .principal) {
+                        DesktopTitle(name: name) { showingDesktops = true }
                     }
                 }
-                .navigationDestination(for: SessionRow.self) { row in
-                    TranscriptScreen(model: model.makeTranscript(for: row), approvals: model.approvals)
+                if let approvals = model.approvals {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ApprovalsButton(model: approvals) { showingApprovals = true }
+                    }
                 }
-        }
-        .task { await model.run() }
-        // Foreground and visible: read the list now and then every half minute.
-        .task(id: scenePhase) { if scenePhase == .active { await model.keepFresh() } }
-        .task { await model.approvals?.run() }
+            }
+            .navigationDestination(isPresented: $showingApprovals) {
+                if let approvals = model.approvals { ApprovalsView(model: approvals) }
+            }
+            .navigationDestination(isPresented: $showingDesktops) {
+                if let desktops { DesktopsScreen(model: desktops) }
+            }
+            .navigationDestination(for: SessionRow.self) { row in
+                TranscriptScreen(model: model.makeTranscript(for: row), approvals: model.approvals)
+            }
+            .task { await model.run() }
+            // Foreground and visible: read the list now and then every half minute.
+            .task(id: scenePhase) { if scenePhase == .active { await model.keepFresh() } }
+            .task { await model.approvals?.run() }
     }
 
     @ViewBuilder private var content: some View {
@@ -51,6 +69,19 @@ public struct SessionsView: View {
                         .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                         // The line starts under the title, after the avatar.
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 72 }
+                        .onAppear {
+                            if model.shouldLoadMore(for: row) {
+                                Task { await model.loadMore() }
+                            }
+                        }
+                }
+                if model.isLoadingMore {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .listRowSeparator(.hidden)
                 }
                 if let label = FreshnessLabel.text(live: model.isLive, asOf: model.confirmedAt) {
                     Section {
@@ -62,6 +93,27 @@ public struct SessionsView: View {
             .listStyle(.plain)
             .refreshable { await model.refresh() }
         }
+    }
+}
+
+/// The Sessions header when several desktops are possible: the desktop's name and a small chevron.
+struct DesktopTitle: View {
+    let name: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.xs) {
+                Text(name).font(.headline).lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.secondaryText)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Desktop, \(name)")
+        .accessibilityHint("Switch desktop")
+        .accessibilityIdentifier("sessions.desktop")
     }
 }
 
@@ -132,19 +184,19 @@ struct AgentAvatar: View {
                 .frame(width: 44, height: 44)
                 .background(agent.tint.opacity(0.18), in: Circle())
         }
-            .overlay(alignment: .bottomTrailing) {
-                if conductor {
-                    Image(systemName: "music.note.list")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
-                        .background(Color.accentColor, in: Circle())
-                        .overlay { Circle().stroke(Palette.background, lineWidth: 1.5) }
-                        .offset(x: 3, y: 3)
-                        .accessibilityLabel("Conductor")
-                }
+        .overlay(alignment: .bottomTrailing) {
+            if conductor {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(Color.accentColor, in: Circle())
+                    .overlay { Circle().stroke(Palette.background, lineWidth: 1.5) }
+                    .offset(x: 3, y: 3)
+                    .accessibilityLabel("Conductor")
             }
-            .accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
     }
 }
 

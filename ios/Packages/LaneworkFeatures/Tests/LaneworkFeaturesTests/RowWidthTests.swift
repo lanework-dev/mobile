@@ -55,10 +55,12 @@ struct RowWidthTests {
     }
 
     @Test func wholeRowsWrapWithinTheScreen() {
-        let wrapped = Self.samples + Self.samples.map {
-            "<lanework_conductor><lanework_summary>\($0.replacing("\n", with: " "))"
-                + "</lanework_summary></lanework_conductor>"
-        }
+        let wrapped =
+            Self.samples
+            + Self.samples.map {
+                "<lanework_conductor><lanework_summary>\($0.replacing("\n", with: " "))"
+                    + "</lanework_summary></lanework_conductor>"
+            }
         for role in ["assistant", "user"] {
             for (index, text) in wrapped.enumerated() {
                 let escaped = text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
@@ -85,7 +87,9 @@ struct LazyListWidthTests {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(RowWidthTests.samples.enumerated()), id: \.offset) { _, text in
                     AgentText(text: text)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.width
+                        } action: {
                             box.widths.append($0)
                         }
                         .padding(.trailing, 32)

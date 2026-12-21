@@ -32,7 +32,8 @@ struct EdgeMarginTests {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 1
         guard let image = renderer.cgImage else { return nil }
-        let width = image.width, height = image.height
+        let width = image.width
+        let height = image.height
         var data = [UInt8](repeating: 0, count: width * height * 4)
         let context = CGContext(
             data: &data, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
@@ -44,7 +45,8 @@ struct EdgeMarginTests {
 
     /// The first and last column that is not the white page.
     private func extent(_ shot: Shot) -> (first: Int, last: Int) {
-        var first = shot.width, last = 0
+        var first = shot.width
+        var last = 0
         for row in 0..<shot.height {
             for column in 0..<shot.width {
                 let index = (row * shot.width + column) * 4

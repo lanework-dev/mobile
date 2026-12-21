@@ -24,6 +24,17 @@ public struct CachedTranscript: Sendable, Equatable {
     }
 }
 
+/// The cached Assistant conversation binding for one desktop.
+public struct CachedAssistantConversation: Codable, Sendable, Equatable {
+    public let project: String
+    public let conversation: String
+
+    public init(project: String, conversation: String) {
+        self.project = project
+        self.conversation = conversation
+    }
+}
+
 /// What the Sessions feature keeps on disk. `LaneworkStore` is the real one.
 public protocol SessionsCaching: Sendable {
     func replaceSessions(desktopId: String, _ items: [SessionItem], at date: Date) async throws
@@ -31,6 +42,11 @@ public protocol SessionsCaching: Sendable {
     func sessionsConfirmed(desktopId: String) async -> Date?
     func replaceProjects(desktopId: String, _ items: [ProjectItem], at date: Date) async throws
     func projects(desktopId: String) async throws -> [ProjectItem]
+    func saveAssistantConversation(
+        desktopId: String, project: String, conversation: String, at date: Date
+    ) async throws
+    func assistantConversation(desktopId: String) async throws -> CachedAssistantConversation?
+    func clearAssistantConversation(desktopId: String, at date: Date) async throws
     func storeSnapshot(desktopId: String, conversation: String, snapshot: WireSnapshot, at date: Date)
         async throws
     func appendEvents(
@@ -71,6 +87,23 @@ extension LaneworkStore: SessionsCaching {
         try items(.project, desktopId: desktopId, scope: "all").compactMap {
             try? $0.decode(ProjectItem.self)
         }
+    }
+
+    public func saveAssistantConversation(
+        desktopId: String, project: String, conversation: String, at date: Date
+    ) async throws {
+        let value = CachedAssistantConversation(project: project, conversation: conversation)
+        let entry = try CacheEntry(id: "current", encoding: value)
+        try replaceList(.assistant, desktopId: desktopId, scope: "all", entries: [entry], observedAt: date)
+    }
+
+    public func assistantConversation(desktopId: String) async throws -> CachedAssistantConversation? {
+        try item(.assistant, desktopId: desktopId, id: "current")?
+            .decode(CachedAssistantConversation.self)
+    }
+
+    public func clearAssistantConversation(desktopId: String, at date: Date) async throws {
+        try remove(.assistant, desktopId: desktopId, id: "current", observedAt: date)
     }
 
     public func storeSnapshot(

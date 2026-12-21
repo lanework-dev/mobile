@@ -6,6 +6,8 @@ public enum ItemKind: String, Sendable, CaseIterable {
     case card
     /// A project of the desktop, kept for its name while offline.
     case project
+    /// The resolved Assistant conversation binding for a desktop.
+    case assistant
 }
 
 /// A payload to cache: an id plus the JSON body as the desktop sent it.

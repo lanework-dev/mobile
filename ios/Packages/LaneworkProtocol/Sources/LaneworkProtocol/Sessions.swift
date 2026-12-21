@@ -45,6 +45,13 @@ public struct ProjectItem: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     /// Sessions in it that wait on the user.
     public var waitingCount: Int
+
+    /// Creates a project item.
+    public init(id: String, name: String, waitingCount: Int = 0) {
+        self.id = id
+        self.name = name
+        self.waitingCount = waitingCount
+    }
 }
 
 /// One row of the session list. A `managed` session is view only.
@@ -70,6 +77,29 @@ public struct SessionItem: Codable, Hashable, Sendable, Identifiable {
 
     /// The conversation id.
     public var id: String { conversation }
+
+    /// Creates a session item.
+    public init(
+        conversation: String,
+        project: String,
+        title: String,
+        agent: String,
+        model: String,
+        status: SessionStatus,
+        updatedAt: String,
+        managed: Bool,
+        waitingCount: Int
+    ) {
+        self.conversation = conversation
+        self.project = project
+        self.title = title
+        self.agent = agent
+        self.model = model
+        self.status = status
+        self.updatedAt = updatedAt
+        self.managed = managed
+        self.waitingCount = waitingCount
+    }
 }
 
 /// The engine's state words (`ENGINE_STATES`).

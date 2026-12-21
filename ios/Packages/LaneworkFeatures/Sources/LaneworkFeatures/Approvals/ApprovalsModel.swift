@@ -9,23 +9,26 @@ public enum ApprovalBlock: Equatable, Sendable {
     case offline
     /// A conductor manages the prompt: view only.
     case managed
-    /// A question card: it is answered on the Mac.
-    case question
 
     public var message: String {
         switch self {
         case .offline: "You are offline. Connect to your Mac to answer. Nothing is queued."
         case .managed: "A conductor manages this prompt, so it is read only."
-        case .question: "This is a question. Answer it on your Mac."
         }
     }
 }
 
-/// A short note shown after a prompt left the list on its own.
+/// A short note shown after a prompt left the list.
 public enum ApprovalNotice: Equatable, Sendable {
+    case answered
     case answeredOnMac
 
-    public var message: String { "Answered on your Mac" }
+    public var message: String {
+        switch self {
+        case .answered: "Answered"
+        case .answeredOnMac: "Answered on your Mac"
+        }
+    }
 }
 
 /// The prompts that wait for an answer, and the answer itself: allow once or deny.
@@ -56,10 +59,15 @@ public final class ApprovalsModel {
     /// whose rows say "Needs you", can read again too.
     public var didChange: (@MainActor () -> Void)?
 
+    private enum AttemptKey: Equatable {
+        case decision(PermissionDecision)
+        case answers([String: String])
+    }
+
     private let backend: any ApprovalsBackend
     private var isRunning = false
-    /// Reused when the same decision is tried again, so the Mac applies it once.
-    private var attempts: [String: (decision: PermissionDecision, clientId: String)] = [:]
+    /// Reused when the same answer is tried again, so the Mac applies it once.
+    private var attempts: [String: (key: AttemptKey, clientId: String)] = [:]
 
     public init(backend: any ApprovalsBackend) {
         self.backend = backend
@@ -120,7 +128,7 @@ public final class ApprovalsModel {
         case .done(let requestId):
             guard cards.contains(where: { $0.id == requestId }) else { return }
             // An answer of ours in flight finishes by itself; anything else came from the Mac.
-            if !answering.contains(requestId) { remove(requestId, notify: true) }
+            if !answering.contains(requestId) { remove(requestId, notice: .answeredOnMac) }
         case .needs:
             // The counter also counts waiting sessions, so it is only a signal to read again.
             Task { await refresh() }
@@ -130,7 +138,6 @@ public final class ApprovalsModel {
     /// Why the buttons are off, or nil when the card can be answered.
     public func block(for card: PermissionCardView) -> ApprovalBlock? {
         if card.managed { return .managed }
-        if card.questions?.isEmpty == false { return .question }
         if !isConnected { return .offline }
         return nil
     }
@@ -139,24 +146,52 @@ public final class ApprovalsModel {
         block(for: card) == nil && !answering.contains(card.id)
     }
 
-    /// Allows this one call or denies it. Ignored when the card is read only, the phone is
-    /// offline or an answer for the card is already on its way.
+    /// Allows this one call or denies it. Ignored when the card is read only, a question card,
+    /// the phone is offline or an answer for the card is already on its way.
     public func answer(_ card: PermissionCardView, _ decision: PermissionDecision) async {
+        guard !card.isQuestion else { return }
+        await sendAnswer(
+            card, key: .decision(decision), decision: decision, answers: nil, noticeOnSuccess: nil)
+    }
+
+    /// Sends answers for an `AskUserQuestion` card. Ignored when the card is not a question,
+    /// is read only, the phone is offline, an answer is already in flight, or `answers` is empty.
+    public func answer(_ card: PermissionCardView, answers: [String: String]) async {
+        guard card.isQuestion,
+            !answers.isEmpty,
+            answers.count <= MobileLimits.answers,
+            answers.values.allSatisfy({ !$0.isEmpty && $0.count <= MobileLimits.answerChars })
+        else { return }
+        await sendAnswer(
+            card, key: .answers(answers), decision: .allowOnce, answers: answers, noticeOnSuccess: .answered)
+    }
+
+    /// Skips an `AskUserQuestion` card (`deny` without answers).
+    public func skip(_ card: PermissionCardView) async {
+        guard card.isQuestion else { return }
+        await sendAnswer(
+            card, key: .decision(.deny), decision: .deny, answers: nil, noticeOnSuccess: .answered)
+    }
+
+    private func sendAnswer(
+        _ card: PermissionCardView, key: AttemptKey, decision: PermissionDecision,
+        answers: [String: String]?, noticeOnSuccess: ApprovalNotice?
+    ) async {
         guard canAnswer(card) else { return }
         answering.insert(card.id)
         failures[card.id] = nil
         defer { answering.remove(card.id) }
         let clientId =
-            attempts[card.id].flatMap { $0.decision == decision ? $0.clientId : nil } ?? MobileID.make()
-        attempts[card.id] = (decision, clientId)
+            attempts[card.id].flatMap { $0.key == key ? $0.clientId : nil } ?? MobileID.make()
+        attempts[card.id] = (key, clientId)
         let params = PermissionAnswerRequest(
             clientId: clientId, project: card.project, conversation: card.conversation,
-            requestId: card.requestId, decision: decision)
+            requestId: card.requestId, decision: decision, answers: answers)
         do {
             try await backend.answer(params)
-            remove(card.id, notify: false)
+            remove(card.id, notice: noticeOnSuccess)
         } catch let body as ErrorBody where body.code == .gone {
-            remove(card.id, notify: true)
+            remove(card.id, notice: .answeredOnMac)
         } catch {
             failures[card.id] = ApprovalsMessage.text(for: error)
         }
@@ -164,11 +199,11 @@ public final class ApprovalsModel {
 
     public func dismissNotice() { notice = nil }
 
-    private func remove(_ id: String, notify: Bool) {
+    private func remove(_ id: String, notice: ApprovalNotice?) {
         cards.removeAll { $0.id == id }
         attempts[id] = nil
         failures[id] = nil
-        if notify { notice = .answeredOnMac }
+        if let notice { self.notice = notice }
         didChange?()
     }
 

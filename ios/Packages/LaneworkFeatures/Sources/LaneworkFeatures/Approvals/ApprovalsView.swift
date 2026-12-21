@@ -2,23 +2,23 @@ import LaneworkDesign
 import LaneworkProtocol
 import SwiftUI
 
-/// The prompts that wait on the user, and a detail screen for the one you open.
+/// The prompts that wait on the user, and a modal sheet for the one you open. Pushed onto a
+/// navigation stack (from the Sessions toolbar); it has no stack of its own.
 public struct ApprovalsView: View {
     private let model: ApprovalsModel
+    @State private var activeCard: PermissionCardView?
 
     public init(model: ApprovalsModel) {
         self.model = model
     }
 
     public var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle("Approvals")
-                .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: String.self) { id in
-                    ApprovalDetailView(model: model, requestId: id)
-                }
-        }
+        content
+            .navigationTitle("Approvals")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $activeCard) { card in
+                ApprovalSheetView(model: model, card: card)
+            }
     }
 
     @ViewBuilder private var content: some View {
@@ -34,7 +34,12 @@ public struct ApprovalsView: View {
                 if model.notice != nil { Section { NoticeBar(model: model) } }
                 Section {
                     ForEach(model.cards) { card in
-                        NavigationLink(value: card.id) { ApprovalRowView(card: card) }
+                        Button {
+                            activeCard = card
+                        } label: {
+                            ApprovalRowView(card: card)
+                        }
+                        .buttonStyle(.plain)
                     }
                 } footer: {
                     if !model.isConnected { Text("You are offline. Connect to your Mac to answer.") }
@@ -48,7 +53,7 @@ struct ApprovalRowView: View {
     let card: PermissionCardView
 
     var body: some View {
-        ListRow(card.tool, subtitle: firstLine) {
+        ListRow(card.isQuestion ? "Question" : card.tool, subtitle: subtitle) {
             if card.managed {
                 StatusBadge("Read only", tone: .neutral)
             } else {
@@ -57,8 +62,10 @@ struct ApprovalRowView: View {
         }
     }
 
-    private var firstLine: String {
-        card.preview.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+    private var subtitle: String {
+        let firstLine = card.preview.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        if !firstLine.isEmpty { return firstLine }
+        return card.questions?.first?.question ?? ""
     }
 }
 
@@ -84,19 +91,18 @@ struct NoticeBar: View {
     }
 }
 
-/// The toolbar entry that opens the approvals. Shows how many wait.
+/// The toolbar entry that opens the approvals (the owner pushes `ApprovalsView`). Shows how many wait.
 public struct ApprovalsButton: View {
     private let model: ApprovalsModel
-    @State private var isPresented = false
+    private let action: () -> Void
 
-    public init(model: ApprovalsModel) {
+    public init(model: ApprovalsModel, action: @escaping () -> Void) {
         self.model = model
+        self.action = action
     }
 
     public var body: some View {
-        Button {
-            isPresented = true
-        } label: {
+        Button(action: action) {
             Image(systemName: model.cards.isEmpty ? "checkmark.shield" : "exclamationmark.shield.fill")
                 .overlay(alignment: .topTrailing) {
                     if !model.cards.isEmpty {
@@ -109,8 +115,5 @@ public struct ApprovalsButton: View {
                 }
         }
         .accessibilityLabel(model.cards.isEmpty ? "Approvals" : "Approvals, \(model.count) waiting")
-        .sheet(isPresented: $isPresented) {
-            ApprovalsView(model: model)
-        }
     }
 }

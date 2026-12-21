@@ -6,35 +6,47 @@ import SwiftUI
 /// check the six digits against the Mac and wait for Allow.
 public struct PairingView: View {
     @Bindable private var model: PairingModel
+    private let embedded: Bool
 
-    public init(model: PairingModel) {
+    /// `embedded` is for a screen pushed inside a navigation stack that already exists (adding another
+    /// desktop): it brings no stack of its own, and the back button cancels. Alone (the first launch)
+    /// it makes its own stack.
+    public init(model: PairingModel, embedded: Bool = false) {
         self.model = model
+        self.embedded = embedded
     }
 
     public var body: some View {
-        NavigationStack {
-            Group {
-                switch model.phase {
-                case .confirming(let attempt):
-                    PairingConfirmation(link: attempt.link, onConnect: model.connect, onCancel: model.reset)
-                        .task { await watchExpiry() }
-                case .pairing(let attempt, let step):
-                    PairingProgress(link: attempt.link, step: step, onCancel: model.reset)
-                case .failed(.pinMismatch):
-                    EmptyState(
-                        systemImage: "exclamationmark.lock", title: "This is not your Mac",
-                        message: PairingFailure.pinMismatch.message
-                    ) {
-                        Button("Start over", action: model.reset).buttonStyle(.borderedProminent)
-                    }
-                default:
-                    start
-                }
-            }
-            .navigationTitle("Pair with your Mac")
-            .navigationBarTitleDisplayMode(.inline)
+        if embedded {
+            content
+        } else {
+            NavigationStack { content }
         }
-        .fullScreenCover(isPresented: scannerBinding) { scanner }
+    }
+
+    private var content: some View {
+        Group {
+            switch model.phase {
+            case .confirming(let attempt):
+                PairingConfirmation(link: attempt.link, onConnect: model.connect, onCancel: model.reset)
+                    .task { await watchExpiry() }
+            case .pairing(let attempt, let step):
+                PairingProgress(link: attempt.link, step: step, onCancel: model.reset)
+            case .failed(.pinMismatch):
+                EmptyState(
+                    systemImage: "exclamationmark.lock", title: "This is not your Mac",
+                    message: PairingFailure.pinMismatch.message
+                ) {
+                    Button("Start over", action: model.reset).buttonStyle(.borderedProminent)
+                }
+            default:
+                start
+            }
+        }
+        .navigationTitle("Pair with your Mac")
+        .navigationBarTitleDisplayMode(.inline)
+        // The scanner is pushed too, so Back closes it.
+        .navigationDestination(isPresented: scannerBinding) { scanner }
     }
 
     private var scannerBinding: Binding<Bool> {
@@ -45,17 +57,10 @@ public struct PairingView: View {
     }
 
     private var scanner: some View {
-        NavigationStack {
-            QRScannerView { model.handleScanned($0) }
-                .ignoresSafeArea()
-                .navigationTitle("Scan QR")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { model.stopScanning() }
-                    }
-                }
-        }
+        QRScannerView { model.handleScanned($0) }
+            .ignoresSafeArea()
+            .navigationTitle("Scan QR")
+            .navigationBarTitleDisplayMode(.inline)
     }
 
     private var start: some View {

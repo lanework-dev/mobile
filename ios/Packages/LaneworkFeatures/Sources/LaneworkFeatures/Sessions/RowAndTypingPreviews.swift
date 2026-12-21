@@ -22,7 +22,8 @@
             List {
                 SessionRowView(row: previewRow("Fix the sample parser", agent: "claude", status: "waiting"))
                 SessionRowView(
-                    row: previewRow(#"<lanework-handoff from="claude">Sample</lanework-handoff>"#,
+                    row: previewRow(
+                        #"<lanework-handoff from="claude">Sample</lanework-handoff>"#,
                         agent: "codex", status: "idle"))
                 SessionRowView(
                     row: previewRow("Nightly run", agent: "opencode", status: "working", managed: true))

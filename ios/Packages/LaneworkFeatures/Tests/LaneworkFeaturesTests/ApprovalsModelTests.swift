@@ -84,11 +84,56 @@ struct ApprovalsModelTests {
         #expect(model.cards.count == 1)
     }
 
-    @Test func aQuestionCardIsNotAnsweredWithAllowOrDeny() async {
+    @Test func aQuestionCardIsNotAnsweredWithBareAllowOrDeny() async {
         let model = await makeModel([card("q", questions: true)])
-        #expect(model.block(for: model.cards[0]) == .question)
+        #expect(model.block(for: model.cards[0]) == nil)
         await model.answer(model.cards[0], .allowOnce)
+        await model.answer(model.cards[0], .deny)
         #expect(backend.answerCalls.isEmpty)
+    }
+
+    @Test func answeringAQuestionCardSendsAnswersAndShowsAnsweredNotice() async {
+        let model = await makeModel([card("q", questions: true)])
+        let answers = ["Which one?": "bun"]
+        await model.answer(model.cards[0], answers: answers)
+        let call = backend.answerCalls.first
+        #expect(backend.answerCalls.count == 1)
+        #expect(call?.decision == .allowOnce)
+        #expect(call?.requestId == "q")
+        #expect(call?.answers == answers)
+        #expect(model.cards.isEmpty)
+        #expect(model.notice == .answered)
+        #expect(model.notice?.message == "Answered")
+    }
+
+    @Test func skippingAQuestionCardSendsDenyWithoutAnswers() async {
+        let model = await makeModel([card("q", questions: true)])
+        await model.skip(model.cards[0])
+        let call = backend.answerCalls.first
+        #expect(backend.answerCalls.count == 1)
+        #expect(call?.decision == .deny)
+        #expect(call?.answers == nil)
+        #expect(model.cards.isEmpty)
+        #expect(model.notice == .answered)
+    }
+
+    @Test func retryingTheSameQuestionAnswerReusesTheClientId() async {
+        let model = await makeModel([card("q", questions: true)])
+        let answers = ["Which one?": "bun"]
+        backend.script(answer: [.failure(TransportError.timeout)])
+        await model.answer(model.cards[0], answers: answers)
+        await model.answer(model.cards[0], answers: answers)
+        let ids = backend.answerCalls.map(\.clientId)
+        #expect(ids.count == 2)
+        #expect(ids[0] == ids[1])
+        #expect(model.cards.isEmpty)
+    }
+
+    @Test func emptyAnswersAreNotSentForQuestionCard() async {
+        let model = await makeModel([card("q", questions: true)])
+        await model.answer(model.cards[0], answers: [:])
+        #expect(backend.answerCalls.isEmpty)
+        #expect(model.cards.count == 1)
     }
 
     @Test func cancelledFaceIDShowsACalmMessageAndKeepsTheCard() async {

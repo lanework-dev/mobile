@@ -29,7 +29,7 @@ private struct Rig {
             pairing: PairingModel(
                 camera: FakeCamera(current: .authorized), keyStore: keys, pinned: pinned),
             pinned: pinned, wiper: wiper, freshness: FakeFreshness(date: freshness),
-            revokeTimeout: revokeTimeout, makeConnection: { _ in connection })
+            revokeTimeout: revokeTimeout, connectWait: .zero, makeConnection: { _ in connection })
     }
 }
 

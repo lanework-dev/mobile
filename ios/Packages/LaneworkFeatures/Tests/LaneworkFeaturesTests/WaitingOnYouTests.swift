@@ -34,13 +34,14 @@ struct WaitingOnYouTests {
         #expect(WaitingOnYou.firstCard(in: [mine], conversation: "c9") == nil)
     }
 
-    @Test func onlyAPlainPermissionOfThisConversationBecomesACardAboveTheComposer() {
+    @Test func anyNonManagedPromptOfThisConversationBecomesACardAboveTheComposer() {
         let plain = card("r1")
         let managed = card("r2", managed: true)
         let question = card("r3", questions: true)
         #expect(WaitingOnYou.toastCard(in: [plain], conversation: "c1")?.id == "r1")
-        #expect(WaitingOnYou.toastCard(in: [managed, question], conversation: "c1") == nil)
-        #expect(WaitingOnYou.toastCard(in: [question, plain], conversation: "c1")?.id == "r1")
+        #expect(WaitingOnYou.toastCard(in: [managed], conversation: "c1") == nil)
+        #expect(WaitingOnYou.toastCard(in: [managed, question], conversation: "c1")?.id == "r3")
+        #expect(WaitingOnYou.toastCard(in: [question, plain], conversation: "c1")?.id == "r3")
         #expect(WaitingOnYou.toastCard(in: [plain], conversation: "c9") == nil)
     }
 

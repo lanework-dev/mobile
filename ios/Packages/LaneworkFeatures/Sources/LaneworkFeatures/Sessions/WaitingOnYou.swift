@@ -13,12 +13,10 @@ enum WaitingOnYou {
         return !snapshot.isEmpty || hint == .waiting
     }
 
-    /// The prompt that can be answered in place: a plain permission of this conversation, not a
-    /// question and not one a conductor manages. Those open the detail screen instead.
+    /// The prompt that can be answered in place: any prompt of this conversation that is not
+    /// managed by a conductor. Managed prompts keep the tap-to-open row instead.
     static func toastCard(in cards: [PermissionCardView], conversation: String) -> PermissionCardView? {
-        cards.first {
-            $0.conversation == conversation && !$0.managed && ($0.questions?.isEmpty ?? true)
-        }
+        cards.first { $0.conversation == conversation && !$0.managed }
     }
 
     /// The first prompt of this conversation, for opening it.

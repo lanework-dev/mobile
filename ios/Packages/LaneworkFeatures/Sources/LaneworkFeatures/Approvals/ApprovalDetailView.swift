@@ -6,12 +6,28 @@ import SwiftUI
 struct ApprovalDetailView: View {
     let model: ApprovalsModel
     let requestId: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var isWaiting: Bool { model.cards.contains { $0.id == requestId } }
 
     var body: some View {
+        content
+            // Answered here or on the Mac while this screen is open: go back. The "Answered on your
+            // Mac" notice shows on the screen underneath (the list or the chat).
+            .onChange(of: isWaiting) { _, waiting in if !waiting { dismiss() } }
+    }
+
+    @ViewBuilder private var content: some View {
         if let card = model.cards.first(where: { $0.id == requestId }) {
-            ApprovalCardBody(model: model, card: card)
-                .navigationTitle(card.tool)
-                .navigationBarTitleDisplayMode(.inline)
+            if let questions = card.questions, !questions.isEmpty {
+                QuestionDetailBody(model: model, card: card, questions: questions)
+                    .navigationTitle("Question")
+                    .navigationBarTitleDisplayMode(.inline)
+            } else {
+                ApprovalCardBody(model: model, card: card)
+                    .navigationTitle(card.tool)
+                    .navigationBarTitleDisplayMode(.inline)
+            }
         } else {
             VStack(spacing: 0) {
                 NoticeBar(model: model)
@@ -87,5 +103,35 @@ struct ApprovalCardBody: View {
         }
         .padding(Space.m)
         .background(.bar)
+    }
+}
+
+private struct QuestionDetailBody: View {
+    let model: ApprovalsModel
+    let card: PermissionCardView
+    let questions: [QuestionView]
+    @State private var draft = QuestionDraft()
+
+    var body: some View {
+        Form {
+            ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
+                QuestionSection(
+                    question: question,
+                    entry: draft.entry(at: index),
+                    onToggleOption: { label in
+                        draft.toggleOption(label, at: index, multiSelect: question.multiSelect)
+                    },
+                    onChangeCustomText: { text in
+                        draft.setCustomText(text, at: index, multiSelect: question.multiSelect)
+                    }
+                )
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            QuestionActionsBar(model: model, card: card, questions: questions, draft: draft)
+                .padding(Space.m)
+                .background(.bar)
+        }
     }
 }

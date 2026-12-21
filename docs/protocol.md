@@ -57,3 +57,9 @@ Terminal output, files and diffs, git operations, credentials, MCP tool lists, p
 Capabilities are named both ways in `hello`. The desktop's list (`HelloResult.capabilities`) switches features on in the app. The phone's list (`Capability.phone`) decides which **events** the desktop pushes: in the contracts' `MOBILE_EVENTS`, `transcript` needs `sessions.read`; `permission`, `permission_done` and `needs` need `needs`; `endpoint_changed` and `closing` need `core`. A phone that names only `core` gets no live approvals or counter (requests such as `needs.list` still work, which hides the bug until the app is relaunched). The phone names `core`, `sessions.read`, `sessions.send`, `sessions.stop`, `permissions.answer` and `needs`.
 
 Approvals stay live like this: `permission` adds a card, `permission_done` removes one (a note says when the Mac answered it), `needs` makes the phone read `needs.list` again, and every reconnect and every return to the foreground does the same. The session list is read again when the cards change, because its "Needs you" rows come from the same state.
+
+## Assistant in v0.10.1
+
+The contracts provide `Capability.assistant` (`"assistant"`), `Scope.assistantChat` (`"assistant:chat"`), and `assistant.open` (`{ clientId, project }` -> `{ conversation }`, returning `gone` when the Assistant has never been opened on the Mac). Once opened, `conversation` is an ordinary conversation id used with `sessions.subscribe`, `sessions.send`, `sessions.stop`, and `sessions.earlier`.
+
+What is not in `v0.10.1`: there is no project-less desktop-wide Assistant method and `SessionItem` carries no `assistant` kind/flag, so the phone resolves the conversation per project from `projects.list` (and caches the resolved `(project, conversation)` per `desktopId`).

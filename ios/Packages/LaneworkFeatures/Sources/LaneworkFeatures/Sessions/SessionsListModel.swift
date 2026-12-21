@@ -24,13 +24,21 @@ public final class SessionsListModel {
         case failed(String)
     }
 
+    public static let pageSize = 30
+    private static let loadThreshold = 5
+
     public private(set) var rows: [SessionRow] = []
     public private(set) var phase: Phase = .loading
     /// When the list was last confirmed live. Nil if never.
     public private(set) var confirmedAt: Date?
     public private(set) var isLive = false
+    public private(set) var isLoadingMore = false
     /// The approvals behind the toolbar button; nil when this desktop has none.
     public var approvals: ApprovalsModel?
+
+    public var hasMore: Bool {
+        visibleLimit < items.count || !pendingCursors.isEmpty
+    }
 
     private let desktopId: String
     private let backend: any SessionsBackend
@@ -38,6 +46,9 @@ public final class SessionsListModel {
     private let now: @Sendable () -> Date
     private var items: [SessionItem] = []
     private var projectNames: [String: String] = [:]
+    private var pendingCursors: [String: String] = [:]
+    private var projectOrder: [String] = []
+    private var visibleLimit = SessionsListModel.pageSize
     private var loadedCache = false
 
     public init(
@@ -77,31 +88,68 @@ public final class SessionsListModel {
         }
     }
 
-    /// Reads the list from the Mac and saves it. On failure the cached rows stay. With `quiet`, a
-    /// failure leaves the screen as it is instead of showing an error.
+    /// Reads the first page per project from the Mac and saves it; remaining pages load lazily via
+    /// ``loadMore()``. On failure the cached rows stay. With `quiet`, a failure leaves the screen as
+    /// it is instead of showing an error.
     public func refresh(quiet: Bool = false) async {
         do {
             let projects = try await backend.projects()
             var fetched: [SessionItem] = []
+            var cursors: [String: String] = [:]
             for project in projects {
-                var cursor: String?
-                repeat {
-                    let page = try await backend.sessions(project: project.id, cursor: cursor)
-                    fetched += page.items
-                    cursor = page.nextCursor
-                } while cursor != nil
+                let page = try await backend.sessions(project: project.id, cursor: nil)
+                fetched += page.items
+                if let next = page.nextCursor {
+                    cursors[project.id] = next
+                }
             }
             projectNames = Dictionary(
                 projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-            items = fetched
+            projectOrder = projects.map(\.id)
+            pendingCursors = cursors
+            items = Self.deduped(fetched)
+            if !quiet { visibleLimit = Self.pageSize }
             let stamp = now()
             confirmedAt = stamp
             phase = .loaded
             rebuild()
-            try? await cache.replaceSessions(desktopId: desktopId, fetched, at: stamp)
+            try? await cache.replaceSessions(desktopId: desktopId, items, at: stamp)
             try? await cache.replaceProjects(desktopId: desktopId, projects, at: stamp)
         } catch {
             if !quiet || rows.isEmpty { phase = .failed(SessionsMessage.text(for: error)) }
+        }
+    }
+
+    /// True when `row` is near the end of the visible list and more rows or pages are available.
+    public func shouldLoadMore(for row: SessionRow) -> Bool {
+        guard hasMore, !isLoadingMore, let index = rows.firstIndex(where: { $0.id == row.id }) else {
+            return false
+        }
+        return index >= max(0, rows.count - Self.loadThreshold)
+    }
+
+    /// Reveals the next batch of rows, or fetches the next page from the Mac when needed.
+    public func loadMore() async {
+        guard hasMore, !isLoadingMore else { return }
+        if visibleLimit < items.count {
+            visibleLimit += Self.pageSize
+            rebuild()
+            return
+        }
+        guard let projectId = projectOrder.first(where: { pendingCursors[$0] != nil }),
+            let cursor = pendingCursors[projectId]
+        else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let page = try await backend.sessions(project: projectId, cursor: cursor)
+            pendingCursors[projectId] = page.nextCursor
+            items = Self.deduped(items + page.items)
+            visibleLimit += Self.pageSize
+            rebuild()
+            try? await cache.replaceSessions(desktopId: desktopId, items, at: now())
+        } catch {
+            // Leave existing rows on screen; the next scroll or refresh can try again.
         }
     }
 
@@ -126,7 +174,14 @@ public final class SessionsListModel {
     }
 
     private func rebuild() {
-        rows = Self.ordered(items).map { SessionRow(item: $0, projectName: projectNames[$0.project]) }
+        rows = Array(Self.ordered(items).prefix(visibleLimit)).map {
+            SessionRow(item: $0, projectName: projectNames[$0.project])
+        }
+    }
+
+    private nonisolated static func deduped(_ items: [SessionItem]) -> [SessionItem] {
+        var seen: Set<String> = []
+        return items.filter { seen.insert($0.conversation).inserted }
     }
 
     /// Newest update first; the title and then the id settle ties, so the order never jumps.

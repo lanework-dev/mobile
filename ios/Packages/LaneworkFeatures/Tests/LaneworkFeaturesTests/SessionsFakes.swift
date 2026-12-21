@@ -278,6 +278,7 @@ final class FakeSessionsCache: SessionsCaching, Sendable {
         var sessions: [SessionItem] = []
         var sessionsConfirmed: Date?
         var projects: [ProjectItem] = []
+        var assistant: [String: CachedAssistantConversation] = [:]
         var transcripts: [String: CachedTranscript] = [:]
         var drafts: [String: String] = [:]
         var appended: [AppliedEvent] = []
@@ -315,6 +316,23 @@ final class FakeSessionsCache: SessionsCaching, Sendable {
     func projects(desktopId: String) async throws -> [ProjectItem] { state.withLock { $0.projects } }
     func seed(projects: [ProjectItem]) { state.withLock { $0.projects = projects } }
     var savedProjects: [ProjectItem] { state.withLock { $0.projects } }
+    func saveAssistantConversation(
+        desktopId: String, project: String, conversation: String, at date: Date
+    ) async throws {
+        state.withLock {
+            $0.assistant[desktopId] = CachedAssistantConversation(
+                project: project, conversation: conversation)
+        }
+    }
+    func assistantConversation(desktopId: String) async throws -> CachedAssistantConversation? {
+        state.withLock { $0.assistant[desktopId] }
+    }
+    func clearAssistantConversation(desktopId: String, at date: Date) async throws {
+        state.withLock { $0.assistant[desktopId] = nil }
+    }
+    func seed(assistant: CachedAssistantConversation, desktopId: String) {
+        state.withLock { $0.assistant[desktopId] = assistant }
+    }
     func sessionsConfirmed(desktopId: String) async -> Date? { state.withLock { $0.sessionsConfirmed } }
 
     func storeSnapshot(desktopId: String, conversation: String, snapshot: WireSnapshot, at date: Date)

@@ -45,14 +45,36 @@ struct SessionsListTests {
         #expect(SessionStatus.unknown("paused").label == "Paused")
     }
 
-    @Test func pagesAreFollowedAndTheListIsSaved() async {
+    @Test func pagesLoadLazilyAndSaveToTheCache() async {
         backend.setProjects(
             [project("p1", "Lanework")],
             pages: ["p1": [listResult([session("a")], next: "n2"), listResult([session("b")])]])
         let model = makeModel()
         await model.refresh()
+        #expect(model.rows.map(\.id) == ["a"])
+        #expect(model.hasMore)
+
+        await model.loadMore()
         #expect(Set(model.rows.map(\.id)) == ["a", "b"])
+        #expect(!model.hasMore)
         #expect(Set(cache.savedSessions.map(\.id)) == ["a", "b"])
+    }
+
+    @Test func largeSinglePageBatchesDisplayAndRevealsMore() async {
+        let many = (0..<35).map { index in
+            session("s\(index)", title: "Session \(index)", updatedAt: "2026-12-17T10:00:00Z")
+        }
+        backend.setProjects([project("p1", "Lanework")], pages: ["p1": [listResult(many)]])
+        let model = makeModel()
+        await model.refresh()
+        #expect(model.rows.count == SessionsListModel.pageSize)
+        #expect(model.hasMore)
+        #expect(!model.shouldLoadMore(for: model.rows[0]))
+        #expect(model.shouldLoadMore(for: model.rows[model.rows.count - 1]))
+
+        await model.loadMore()
+        #expect(model.rows.count == 35)
+        #expect(!model.hasMore)
     }
 
     @Test func managedAndTerminalRowsAreReadOnly() {

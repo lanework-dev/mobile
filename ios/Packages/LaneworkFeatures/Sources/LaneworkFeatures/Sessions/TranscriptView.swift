@@ -28,7 +28,9 @@ struct TranscriptScreen: View {
 struct TranscriptView: View {
     @Bindable var model: TranscriptModel
     var approvals: ApprovalsModel?
-    @State private var openCard: String?
+    var isAssistant = false
+    var assistantChrome: AssistantHomeChrome?
+    @State private var activeCard: PermissionCardView?
     @State private var position = ScrollPosition(edge: .bottom)
     /// The reader is at the newest message: a new one pulls the list down, otherwise it waits.
     @State private var nearBottom = true
@@ -50,25 +52,40 @@ struct TranscriptView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            list
+            if isEmptyAssistantHome, let chrome = assistantChrome {
+                AssistantHomeEmptyView(desktopName: chrome.desktopName) { suggestion in
+                    model.draft = suggestion
+                    composing = true
+                }
+                .onTapGesture { composing = false }
+            } else {
+                list
+            }
             footer
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
-        .toolbar {
-            // One control of fixed size: nothing in the bar changes while the agent starts or stops.
-            ToolbarItem(placement: .principal) { avatarView }
-            ToolbarItem(placement: .topBarTrailing) { infoButton }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) { modelPill }
+        .modifier(
+            TranscriptToolbarModifier(
+                isEmptyAssistantHome: isEmptyAssistantHome,
+                assistantChrome: assistantChrome,
+                avatarView: avatarView,
+                infoButton: infoButton,
+                modelPill: modelPill
+            )
+        )
         .navigationDestination(isPresented: $showsDetails) { detailsScreen }
         .laneworkFloatingBars()
-        .background(Palette.canvas)
-        .sheet(
-            isPresented: Binding(get: { openCard != nil }, set: { if !$0 { openCard = nil } })
-        ) {
-            if let approvals, let id = openCard {
-                NavigationStack { ApprovalDetailView(model: approvals, requestId: id) }
+        .background {
+            if isEmptyAssistantHome {
+                AssistantBackground()
+            } else {
+                Palette.canvas.ignoresSafeArea()
+            }
+        }
+        .sheet(item: $activeCard) { card in
+            if let approvals {
+                ApprovalSheetView(model: approvals, card: card)
             }
         }
     }
@@ -97,8 +114,8 @@ struct TranscriptView: View {
         return WaitingOnYou.toastCard(in: approvals.cards, conversation: model.conversation)
     }
 
-    private var cardToOpen: String? {
-        WaitingOnYou.firstCard(in: approvals?.cards ?? [], conversation: model.conversation)?.id
+    private var cardToOpen: PermissionCardView? {
+        WaitingOnYou.firstCard(in: approvals?.cards ?? [], conversation: model.conversation)
     }
 
     /// Close under the agent's own bubble, further from the user's.
@@ -122,10 +139,10 @@ struct TranscriptView: View {
     private func scroller(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             content(proxy)
-            // No scrollTargetLayout and no containerRelativeFrame here: with a scroll position
-            // either one leaves the list scrolled 16pt sideways (see docs/architecture.md).
-            .padding(.horizontal, Space.m)
-            .padding(.top, Space.s)
+                // No scrollTargetLayout and no containerRelativeFrame here: with a scroll position
+                // either one leaves the list scrolled 16pt sideways (see docs/architecture.md).
+                .padding(.horizontal, Space.m)
+                .padding(.top, Space.s)
         }
         // A few points under the last bubble, nothing more. A content margin is part of the scroll
         // extent, so scrolling to the bottom and following a stream stop at it too.
@@ -192,7 +209,7 @@ struct TranscriptView: View {
                 .modifier(ChatRowWidth())
             }
             if waitingOnYou, toastCard == nil {
-                NeedsYouIndicator(open: approvals == nil ? nil : { openCard = cardToOpen })
+                NeedsYouIndicator(open: approvals == nil ? nil : { activeCard = cardToOpen })
                     .padding(.top, Space.m)
             } else if model.state.isRunning, !isStreamingText {
                 TypingBubble()
@@ -244,7 +261,7 @@ struct TranscriptView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             if let approvals, let card = toastCard {
-                ApprovalToast(model: approvals, card: card)
+                ApprovalToast(model: approvals, card: card, open: { activeCard = card })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let approvals, approvals.notice != nil {
                 AnsweredToast(model: approvals)

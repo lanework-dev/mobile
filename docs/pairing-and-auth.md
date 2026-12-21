@@ -16,6 +16,17 @@ The model: the device key is the credential. There is no shared secret to store 
 
 The phone stores the pin and the desktop id.
 
+## Several desktops
+
+A phone can be paired with several Macs. What is per desktop and what is shared:
+
+- **Per desktop**: the Keychain record (`PinnedDesktop`, one item per desktop id: desktop id, name, SPKI pin, host, port, MagicDNS name and the device id that Mac gave this phone), the Store data and the outbox. The pin is checked per connection against that desktop's own pin, so one Mac can never answer for another.
+- **Shared**: the device key. It is one P-256 key for the whole phone; each Mac keeps the public key under its own device id, and the proofs carry that Mac's `kid` and `did`. The `LaunchKey` in the app authorises it once per launch and hands it to every desktop's client.
+- **Name**: the Mac's name comes from `PairResult.desktop.name` at pairing. The contracts have no hostname field beyond that, and none was added. The person can rename a desktop on the phone; the rename is local and never sent.
+- **Selection**: the id of the desktop in use is not a secret and sits in `UserDefaults`, not the Keychain. Only the selected desktop is connected.
+- **Removing** one desktop sends `device.revoke` to that Mac (a Mac that lists the capability and is reachable), then deletes that desktop's record, data and outbox. The device key stays, and so do the other desktops.
+- Pairing the same desktop id again replaces its record (and pin); that is the existing deliberate act.
+
 ### Encodings
 
 - **Code.** Always upper case on the wire and in every signed byte. The desktop refuses lower case, so the phone upper-cases typed or pasted input itself.

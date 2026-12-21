@@ -7,22 +7,16 @@ public struct AssistantView: View {
     private let model: AssistantModel
     private let approvals: ApprovalsModel?
     private let desktopName: String?
-    private let onOpenMenu: (() -> Void)?
-    private let onOpenApprovals: (() -> Void)?
     @Environment(\.scenePhase) private var scenePhase
 
     public init(
         model: AssistantModel,
         approvals: ApprovalsModel? = nil,
-        desktopName: String? = nil,
-        onOpenMenu: (() -> Void)? = nil,
-        onOpenApprovals: (() -> Void)? = nil
+        desktopName: String? = nil
     ) {
         self.model = model
         self.approvals = approvals
         self.desktopName = desktopName
-        self.onOpenMenu = onOpenMenu
-        self.onOpenApprovals = onOpenApprovals
     }
 
     private var chrome: AssistantHomeChrome {
@@ -31,17 +25,14 @@ public struct AssistantView: View {
             projects: model.projects,
             selectedProjectId: model.selectedProjectId,
             needsYouCount: approvals?.count ?? 0,
-            onOpenMenu: onOpenMenu,
-            onOpenApprovals: onOpenApprovals,
-            onSelectProject: { projectId in
-                Task { await model.selectProject(projectId) }
-            }
+            isSwitchingProject: model.isSwitchingProject,
+            onReload: canReload ? { await model.refresh() } : nil
         )
     }
 
     public var body: some View {
         content
-            .task { await model.run() }
+            .task(id: ObjectIdentifier(model)) { await model.run() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, model.isLive {
                     Task { await model.refresh() }
@@ -50,58 +41,82 @@ public struct AssistantView: View {
     }
 
     @ViewBuilder private var content: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { AssistantBackground() }
-                .modifier(AssistantBarChrome(chrome: chrome))
-                .navigationBarTitleDisplayMode(.inline)
-        case .ready:
-            if let transcript = model.transcript {
-                TranscriptView(
-                    model: transcript,
-                    approvals: approvals,
-                    isAssistant: true,
-                    assistantChrome: chrome
-                )
-                .task(id: transcript.conversation) { await transcript.run() }
-            }
-        case .notOpenedOnMac:
-            EmptyState(
-                systemImage: "sparkles",
-                title: "Open Assistant once on your Mac",
-                message: "After that, the Assistant shows up here."
-            ) {
-                if model.isLive {
-                    Button("Try again") { Task { await model.refresh() } }
-                        .buttonStyle(.bordered)
+        if case .ready = model.phase, let transcript = model.transcript {
+            TranscriptView(
+                model: transcript,
+                approvals: approvals,
+                isAssistant: true,
+                assistantChrome: chrome
+            )
+            // One view per conversation: its scroll state, opened messages and focus are not
+            // carried over to the next chat the reader switches to.
+            .id(ObjectIdentifier(transcript))
+            .task(id: TranscriptKey(transcript)) { await transcript.run() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                let link = ConnectionBannerState(isLive: model.isLive, asOf: transcript.confirmedAt)
+                if link.isVisible {
+                    ConnectionStrip(link)
+                        .padding(.horizontal, Space.m)
+                        .padding(.vertical, Space.s)
                 }
             }
-            .background { AssistantBackground() }
-            .modifier(AssistantBarChrome(chrome: chrome))
-            .navigationBarTitleDisplayMode(.inline)
-        case .unsupported:
-            EmptyState(
-                systemImage: "sparkles",
-                title: "Assistant is not available",
-                message: "Update your Mac or allow Assistant chat in Mobile settings."
-            )
-            .background { AssistantBackground() }
-            .modifier(AssistantBarChrome(chrome: chrome))
-            .navigationBarTitleDisplayMode(.inline)
-        case .failed(let message):
-            EmptyState(
-                systemImage: "wifi.slash",
-                title: "Could not open Assistant",
-                message: message
+        } else if case .ready = model.phase {
+            EmptyView()
+        } else {
+            StatefulScreen(
+                phase: statePhase,
+                empty: emptyContent,
+                errorTitle: "Could not open Assistant",
+                link: ConnectionBannerState(isLive: model.isLive, asOf: nil)
             ) {
-                Button("Try again") { Task { await model.refresh() } }
-                    .buttonStyle(.bordered)
+                EmptyView()
             }
             .background { AssistantBackground() }
             .modifier(AssistantBarChrome(chrome: chrome))
             .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    /// Loading and the two empty cases map onto the shared matrix; a failure carries its sentence.
+    private var statePhase: ScreenPhase {
+        switch model.phase {
+        case .loading: .loading
+        case .failed(let message): .failed(message)
+        case .notOpenedOnMac, .unsupported: .empty
+        case .ready: .content
+        }
+    }
+
+    private var emptyContent: EmptyContent {
+        switch model.phase {
+        case .unsupported:
+            EmptyContent(
+                systemImage: "sparkles", title: "Assistant is not available",
+                message: "Update your Mac or allow Assistant chat in Mobile settings.")
+        default:
+            EmptyContent(
+                systemImage: "sparkles", title: "Open Assistant once on your Mac",
+                message: "After that, the Assistant shows up here.")
+        }
+    }
+
+    /// Reload sits in the Home header while the Assistant is not ready and a reload can help.
+    private var canReload: Bool {
+        switch model.phase {
+        case .failed: true
+        case .notOpenedOnMac: model.isLive
+        default: false
+        }
+    }
+}
+
+/// The transcript's run task follows the model instance as well as its conversation.
+private struct TranscriptKey: Equatable {
+    let conversation: String
+    let model: ObjectIdentifier
+
+    @MainActor init(_ transcript: TranscriptModel) {
+        conversation = transcript.conversation
+        model = ObjectIdentifier(transcript)
     }
 }

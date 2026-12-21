@@ -20,7 +20,7 @@ struct ApprovalToast: View {
         }
         .padding(Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .laneworkGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .laneworkGlass(in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
@@ -41,30 +41,24 @@ private struct PermissionToastBody: View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Image(systemName: "hand.raised").foregroundStyle(Tone.warning.color)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
                     Text("Needs you: \(card.tool)")
-                        .font(.subheadline.weight(.semibold))
+                        .font(LaneworkFont.subheadlineEmphasis)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Text(ApprovalToast.summary(card.preview))
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(.secondary)
+                        .font(LaneworkFont.codeFootnote)
+                        .foregroundStyle(Palette.secondaryText)
                         .lineLimit(2)
                     if card.truncated {
-                        Text("Cut short. Review it before you allow.")
-                            .font(.caption)
-                            .foregroundStyle(Tone.warning.color)
+                        Label("Cut short. Review before allowing.", systemImage: "exclamationmark.triangle")
+                            .font(LaneworkFont.caption)
+                            .foregroundStyle(.primary)
+                            .labelStyle(WarningLabelStyle())
                     }
                 }
             }
-            if let block = model.block(for: card), block == .offline {
-                Label(block.message, systemImage: "wifi.slash")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            if let failure = model.failures[card.id] {
-                Label(failure, systemImage: "exclamationmark.circle")
-                    .font(.footnote).foregroundStyle(Tone.warning.color)
-            }
+            ApprovalStatusLines(model: model, card: card, offlineOnly: true)
             HStack(spacing: Space.s) {
                 Button(role: .destructive) {
                     Task { await model.answer(card, .deny) }
@@ -83,20 +77,15 @@ private struct PermissionToastBody: View {
                         Task { await model.answer(card, .allowOnce) }
                     }
                 } label: {
-                    Group {
-                        if model.answering.contains(card.id) {
-                            ProgressView()
-                        } else {
-                            Text(open == nil ? "Allow once" : "Review")
-                        }
+                    AnswerLabel(answering: model.answering.contains(card.id)) {
+                        Text(open == nil ? "Allow once" : "Review")
                     }
-                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(
                     open == nil && (!model.canAnswer(card) || ApprovalGate.allowOnceBlocked(card)))
             }
-            .controlSize(.regular)
+            .controlSize(.large)
             .answerSettleGate(for: card)
         }
     }
@@ -118,27 +107,20 @@ private struct QuestionToastBody: View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Image(systemName: "questionmark.circle").foregroundStyle(Tone.warning.color)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
                     Text("Needs you: Question")
-                        .font(.subheadline.weight(.semibold))
+                        .font(LaneworkFont.subheadlineEmphasis)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if !summaryText.isEmpty {
                         Text(summaryText)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .font(LaneworkFont.footnote)
+                            .foregroundStyle(Palette.secondaryText)
                             .lineLimit(2)
                     }
                 }
             }
-            if let block = model.block(for: card), block == .offline {
-                Label(block.message, systemImage: "wifi.slash")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            if let failure = model.failures[card.id] {
-                Label(failure, systemImage: "exclamationmark.circle")
-                    .font(.footnote).foregroundStyle(Tone.warning.color)
-            }
+            ApprovalStatusLines(model: model, card: card, offlineOnly: true)
             HStack(spacing: Space.s) {
                 Button {
                     Task { await model.skip(card) }
@@ -156,8 +138,19 @@ private struct QuestionToastBody: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(open == nil)
             }
-            .controlSize(.regular)
+            .controlSize(.large)
             .answerSettleGate(for: card)
+        }
+    }
+}
+
+/// The warning icon in the warning tone, the words in the primary colour: orange text is too
+/// faint on the glass.
+struct WarningLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            configuration.icon.foregroundStyle(Tone.warning.color)
+            configuration.title
         }
     }
 }
@@ -169,13 +162,14 @@ struct AnsweredToast: View {
     var body: some View {
         if let notice = model.notice {
             Label(notice.message, systemImage: "checkmark.circle")
-                .font(.subheadline)
+                .font(LaneworkFont.subheadline)
                 .foregroundStyle(Palette.secondaryText)
                 .padding(.horizontal, Space.m)
-                .padding(.vertical, Space.s + 2)
+                .padding(.vertical, Space.sm)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .laneworkGlass(in: Capsule())
                 .task(id: notice) {
+                    Announcements.post(notice.message)
                     try? await Task.sleep(for: .seconds(3))
                     model.dismissNotice()
                 }

@@ -32,21 +32,20 @@ extension LaneworkClient {
             if frame.id == revokeRequestId, case .success = frame.outcome { revokeAcknowledged = true }
             complete(frame.id, .success(frame))
         case .event(let frame):
-            if let event = try? MobileEvent(frame) {
-                switch event {
-                case .closing(let closing):
-                    closingReason = closing.reason
-                case .endpointChanged(let changed):
-                    if let newPort = UInt16(exactly: changed.port), newPort > 0 {
-                        port = newPort
-                        lastGood = nil
-                        noticeStream.yield(.endpointChanged(port: newPort))
-                    }
-                default:
-                    break
+            guard let event = try? MobileEvent(frame) else { return }
+            switch event {
+            case .closing(let closing):
+                closingReason = closing.reason
+            case .endpointChanged(let changed):
+                if let newPort = UInt16(exactly: changed.port), newPort > 0 {
+                    port = newPort
+                    lastGood = nil
+                    noticeStream.yield(.endpointChanged(port: newPort))
                 }
+            default:
+                break
             }
-            envelopeStream.yield(envelope)
+            eventStream.yield(event)
         case .request, .unknown:
             break
         }
@@ -86,21 +85,32 @@ extension LaneworkClient {
         let data = try JSONEncoder().encode(MobileEnvelope.request(frame))
         let text = String(bytes: data, encoding: .utf8) ?? ""
         let clock = self.clock
-        return try await withCheckedThrowingContinuation { continuation in
-            let timer = Task {
-                do {
-                    try await clock.sleep(for: timeout)
-                    self.complete(id, .failure(TransportError.timeout))
-                } catch {}
-            }
-            pending[id] = Pending(continuation: continuation, timer: timer)
-            Task {
-                do {
-                    try await sock.send(text)
-                } catch {
-                    self.complete(id, .failure(TransportError.network))
+        // A cancelled caller leaves at once: its timer and pending entry go, and nothing is left
+        // waiting for a response nobody reads.
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let timer = Task {
+                    do {
+                        try await clock.sleep(for: timeout)
+                        self.complete(id, .failure(TransportError.timeout))
+                    } catch {}
+                }
+                pending[id] = Pending(continuation: continuation, timer: timer)
+                // Cancelled before the entry existed: the handler below found nothing to complete.
+                if Task.isCancelled {
+                    complete(id, .failure(CancellationError()))
+                    return
+                }
+                Task {
+                    do {
+                        try await sock.send(text)
+                    } catch {
+                        self.complete(id, .failure(TransportError.network))
+                    }
                 }
             }
+        } onCancel: {
+            Task { await self.complete(id, .failure(CancellationError())) }
         }
     }
 

@@ -1,5 +1,5 @@
 import Foundation
-import os
+import Synchronization
 
 /// Fans one value out to any number of `AsyncStream` consumers.
 ///
@@ -17,7 +17,7 @@ final class Broadcaster<Element: Sendable>: Sendable {
         var last: Element?
     }
 
-    private let box = OSAllocatedUnfairLock(initialState: Box())
+    private let box = Mutex(Box())
     let limit: Int
 
     init(limit: Int = defaultLimit) {
@@ -33,8 +33,8 @@ final class Broadcaster<Element: Sendable>: Sendable {
             box.continuations[id] = continuation
             if replayLast, let last = box.last { continuation.yield(last) }
         }
-        continuation.onTermination = { [box] _ in
-            box.withLock { $0.continuations[id] = nil }
+        continuation.onTermination = { [weak self] _ in
+            self?.box.withLock { $0.continuations[id] = nil }
         }
         return stream
     }
@@ -44,5 +44,17 @@ final class Broadcaster<Element: Sendable>: Sendable {
             box.last = element
             for continuation in box.continuations.values { continuation.yield(element) }
         }
+    }
+
+    /// Ends every current stream, so a consumer's `for await` loop returns instead of waiting for
+    /// a value that never comes. Not terminal: a stream made afterwards works as usual, so a client
+    /// that is started again keeps serving new subscribers.
+    func finish() {
+        // Finishing runs `onTermination`, which takes the lock: finish outside of it.
+        let ended = box.withLock { box in
+            defer { box.continuations = [:] }
+            return Array(box.continuations.values)
+        }
+        for continuation in ended { continuation.finish() }
     }
 }

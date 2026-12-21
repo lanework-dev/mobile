@@ -12,12 +12,8 @@ struct ApprovalsLiveTests {
     private let backend = FakeApprovalsBackend()
 
     /// Waits for a condition on the main actor, giving up after a few seconds.
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
+    private func eventually(_ condition: @MainActor () -> Bool) async -> Bool {
+        await waitUntil(condition)
     }
 
     private func start(_ model: ApprovalsModel) async -> Task<Void, Never> {

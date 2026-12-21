@@ -100,12 +100,47 @@ final class FakeClock: @unchecked Sendable {
     init(_ value: Date = Date(timeIntervalSince1970: 1_800_000_000)) { self.value = value }
 }
 
+/// Waits for a condition on the main actor by yielding, not by sleeping: it returns as soon as the
+/// condition holds, and gives up after a generous wall-clock limit so a broken test still ends.
+@MainActor
+func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !condition(), ContinuousClock.now < deadline { await Task.yield() }
+    return condition()
+}
+
 /// Waits for a condition on the main actor, giving other tasks time to run.
 @MainActor
 func until(_ what: String, _ condition: @MainActor () -> Bool) async {
-    for _ in 0..<2000 where !condition() { try? await Task.sleep(for: .milliseconds(1)) }
-    #expect(condition(), "timed out waiting for \(what)")
+    let met = await waitUntil(condition)
+    #expect(met, "timed out waiting for \(what)")
 }
+
+#if canImport(UIKit)
+    import UIKit
+
+    /// Runs one pass of the main run loop, so layout, commits and timers that are due get their turn.
+    @MainActor
+    func pumpRunLoop() { RunLoop.main.run(mode: .default, before: Date()) }
+
+    private func viewCount(_ view: UIView) -> Int { view.subviews.reduce(1) { $0 + viewCount($1) } }
+
+    /// Lays the window out again and again until the view tree stops changing for a few passes.
+    @MainActor
+    func layOutUntilStable(_ window: UIWindow, passes: Int = 5) async {
+        var last = -1
+        var steady = 0
+        let deadline = ContinuousClock.now + .seconds(10)
+        while steady < passes, ContinuousClock.now < deadline {
+            pumpRunLoop()
+            window.layoutIfNeeded()
+            let count = viewCount(window)
+            steady = count == last ? steady + 1 : 0
+            last = count
+            await Task.yield()
+        }
+    }
+#endif
 
 // MARK: - App model fakes
 
@@ -124,6 +159,8 @@ final class FakeConnection: DesktopConnection, Sendable {
     enum RevokeBehavior: Sendable {
         case succeed
         case fail
+        /// The person turned Face ID down: nothing was sent.
+        case cancelled
         /// Waits far longer than any test timeout, and honours cancellation.
         case hang
     }
@@ -183,6 +220,7 @@ final class FakeConnection: DesktopConnection, Sendable {
             // The Mac answers, then closes with 4403. The client turns that into idle.
             emit(.idle)
         case .fail: throw RevokeRefused()
+        case .cancelled: throw TransportError.authenticationCancelled
         case .hang: try await Task.sleep(for: .seconds(3600))
         }
     }
@@ -209,3 +247,111 @@ struct FakeFreshness: FreshnessReading {
     var date: Date?
     func lastConfirmed(desktopId: String) async -> Date? { date }
 }
+
+// swiftlint:disable opening_brace
+// swift-format wraps long signatures with the brace on its own line.
+/// An in-memory cache with the same read-back rules as the Store.
+final class FakeSessionsCache: SessionsCaching, Sendable {
+    private struct State {
+        var sessions: [SessionItem] = []
+        var sessionsConfirmed: Date?
+        var projects: [ProjectItem] = []
+        var assistant: [String: CachedAssistantConversation] = [:]
+        var transcripts: [String: CachedTranscript] = [:]
+        var drafts: [String: String] = [:]
+        var appended: [AppliedEvent] = []
+        var snapshots = 0
+    }
+
+    private let state = Mutex(State())
+
+    func seed(sessions: [SessionItem], confirmed: Date?) {
+        state.withLock {
+            $0.sessions = sessions
+            $0.sessionsConfirmed = confirmed
+        }
+    }
+    func seed(transcript: CachedTranscript, conversation: String) {
+        state.withLock { $0.transcripts[conversation] = transcript }
+    }
+    func seed(draft: String, conversation: String) { state.withLock { $0.drafts[conversation] = draft } }
+
+    var savedSessions: [SessionItem] { state.withLock { $0.sessions } }
+    var appended: [AppliedEvent] { state.withLock { $0.appended } }
+    var snapshots: Int { state.withLock { $0.snapshots } }
+    func savedDraft(_ conversation: String) -> String? { state.withLock { $0.drafts[conversation] } }
+
+    func replaceSessions(desktopId: String, _ items: [SessionItem], at date: Date) async throws {
+        state.withLock {
+            $0.sessions = items
+            $0.sessionsConfirmed = date
+        }
+    }
+    func sessions(desktopId: String) async throws -> [SessionItem] { state.withLock { $0.sessions } }
+    func replaceProjects(desktopId: String, _ items: [ProjectItem], at date: Date) async throws {
+        state.withLock { $0.projects = items }
+    }
+    func projects(desktopId: String) async throws -> [ProjectItem] { state.withLock { $0.projects } }
+    func seed(projects: [ProjectItem]) { state.withLock { $0.projects = projects } }
+    var savedProjects: [ProjectItem] { state.withLock { $0.projects } }
+    func saveAssistantConversation(
+        desktopId: String, project: String, conversation: String, at date: Date
+    ) async throws {
+        state.withLock {
+            $0.assistant[desktopId] = CachedAssistantConversation(
+                project: project, conversation: conversation)
+        }
+    }
+    func assistantConversation(desktopId: String) async throws -> CachedAssistantConversation? {
+        state.withLock { $0.assistant[desktopId] }
+    }
+    func clearAssistantConversation(desktopId: String, at date: Date) async throws {
+        state.withLock { $0.assistant[desktopId] = nil }
+    }
+    func seed(assistant: CachedAssistantConversation, desktopId: String) {
+        state.withLock { $0.assistant[desktopId] = assistant }
+    }
+    func sessionsConfirmed(desktopId: String) async -> Date? { state.withLock { $0.sessionsConfirmed } }
+
+    func storeSnapshot(desktopId: String, conversation: String, snapshot: WireSnapshot, at date: Date)
+        async throws
+    {
+        state.withLock {
+            $0.snapshots += 1
+            $0.transcripts[conversation] = CachedTranscript(
+                state: TranscriptState(snapshot: snapshot), confirmedAt: date)
+        }
+    }
+
+    func appendEvents(
+        desktopId: String, conversation: String, epoch: String, events: [AppliedEvent], at date: Date
+    ) async throws {
+        state.withLock {
+            $0.appended += events
+            var cached = $0.transcripts[conversation] ?? CachedTranscript()
+            for event in events {
+                cached.state.apply(event: event.event)
+                cached.state.advance(to: event.seq)
+            }
+            cached.confirmedAt = date
+            $0.transcripts[conversation] = cached
+        }
+    }
+
+    func transcript(desktopId: String, conversation: String) async throws -> CachedTranscript {
+        state.withLock { $0.transcripts[conversation] ?? CachedTranscript() }
+    }
+
+    func confirm(desktopId: String, conversation: String, at date: Date) async throws {
+        state.withLock { $0.transcripts[conversation]?.confirmedAt = date }
+    }
+
+    func saveDraft(desktopId: String, conversation: String, text: String, at date: Date) async throws {
+        state.withLock { $0.drafts[conversation] = text.isEmpty ? nil : text }
+    }
+
+    func draft(desktopId: String, conversation: String) async throws -> String? {
+        state.withLock { $0.drafts[conversation] }
+    }
+}
+// swiftlint:enable opening_brace

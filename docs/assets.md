@@ -2,7 +2,7 @@
 
 ## Agent brand icons
 
-The Sessions list and the chat header show each agent's brand mark in its original colours. The
+The chat header and the details screen show each agent's brand mark in its original colours. The
 Swift side is `AgentIcon` in `LaneworkDesign`; the images live in
 `ios/Packages/LaneworkDesign/Sources/LaneworkDesign/Resources/AgentIcons.xcassets` as vector image sets
 (preserve vector data, original rendering, no template tint). An agent without an icon keeps the

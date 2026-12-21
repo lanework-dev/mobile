@@ -179,7 +179,7 @@ struct ApprovalsModelTests {
         backend.failPending(TransportError.notConnected)
         await model.refresh()
         #expect(model.cards.count == 1)
-        #expect(model.phase == .failed("You are offline. Nothing was sent."))
+        #expect(model.phase == .failed("Your Mac is not reachable. Nothing was sent."))
     }
 
     @Test func aNewCardArrivesOnceAndTheCountFollows() async {

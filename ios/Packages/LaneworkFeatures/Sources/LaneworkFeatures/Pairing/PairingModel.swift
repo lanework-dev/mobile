@@ -98,7 +98,9 @@ public final class PairingModel {
 
     public private(set) var phase: Phase = .idle
     public var pastedText = ""
-    /// Called once after the desktop was saved. The app switches to the tabs here.
+    /// Set when the device key was replaced, so the person knows why the Mac must be paired again.
+    public internal(set) var securityUpdateMessage: String?
+    /// Called once after the desktop was saved. The app opens the shell here.
     public var onPaired: (@MainActor (PinnedDesktop) async -> Void)?
 
     private let camera: any CameraAuthorizing
@@ -110,6 +112,7 @@ public final class PairingModel {
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Duration) async throws -> Void
     private let retryDelay: Duration
+    let securityNotice: SecurityUpdateNotice?
     private var flow: Task<Void, Never>?
 
     public init(
@@ -121,7 +124,8 @@ public final class PairingModel {
         deviceName: String = "iPhone",
         now: @escaping @Sendable () -> Date = { Date() },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        retryDelay: Duration = .seconds(3)
+        retryDelay: Duration = .seconds(3),
+        securityNotice: SecurityUpdateNotice? = nil
     ) {
         self.camera = camera
         self.keyStore = keyStore
@@ -132,6 +136,8 @@ public final class PairingModel {
         self.now = now
         self.sleep = sleep
         self.retryDelay = retryDelay
+        self.securityNotice = securityNotice
+        securityUpdateMessage = securityNotice?.isPending == true ? SecurityUpdateNotice.message : nil
     }
 
     /// Opens the scanner when the camera may be used, else shows why not.
@@ -368,6 +374,8 @@ extension PairingModel {
         } catch {
             return fail(.saveFailed)
         }
+        securityNotice?.clear()
+        securityUpdateMessage = nil
         phase = .paired(desktop)
         await onPaired?(desktop)
     }

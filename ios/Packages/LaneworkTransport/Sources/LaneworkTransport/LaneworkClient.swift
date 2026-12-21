@@ -56,7 +56,7 @@ public actor LaneworkClient {
     nonisolated let launchSigner: LaunchSigner?
 
     let stateStream = Broadcaster<ConnectionState>()
-    let envelopeStream = Broadcaster<MobileEnvelope>()
+    let eventStream = Broadcaster<MobileEvent>()
     let noticeStream = Broadcaster<TransportNotice>()
 
     var state: ConnectionState = .idle
@@ -125,9 +125,9 @@ public actor LaneworkClient {
     /// Transport health. A new stream starts with the current state.
     public func states() -> AsyncStream<ConnectionState> { stateStream.stream(replayLast: true) }
 
-    /// Event frames from the desktop (`transcript`, `permission`, `needs`, `closing`, ...).
-    /// Responses go to their caller and never appear here.
-    public func envelopes() -> AsyncStream<MobileEnvelope> { envelopeStream.stream(replayLast: false) }
+    /// Events from the desktop (`transcript`, `permission`, `needs`, `closing`, ...), decoded once.
+    /// Responses go to their caller and never appear here, and a frame that does not decode is dropped.
+    public func events() -> AsyncStream<MobileEvent> { eventStream.stream(replayLast: false) }
 
     /// Snapshot needed, endpoint changed, outbox results.
     public func notices() -> AsyncStream<TransportNotice> { noticeStream.stream(replayLast: false) }
@@ -153,6 +153,14 @@ public actor LaneworkClient {
 
     /// Stops the supervisor and closes the socket. The outbox is kept (also on disk).
     public func stop() async {
+        await halt()
+        stateStream.finish()
+        eventStream.finish()
+        noticeStream.finish()
+    }
+
+    /// Stops the supervisor without ending the streams, so ``resume()`` keeps its consumers.
+    private func halt() async {
         let task = runTask
         runTask = nil
         task?.cancel()
@@ -165,7 +173,7 @@ public actor LaneworkClient {
 
     /// Starts again after a stop the user has dealt with (for example the kill switch is off).
     public func resume() async {
-        await stop()
+        await halt()
         start()
     }
 

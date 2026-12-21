@@ -29,7 +29,8 @@ private struct Rig {
             pairing: PairingModel(
                 camera: FakeCamera(current: .authorized), keyStore: keys, pinned: pinned),
             pinned: pinned, wiper: wiper, freshness: FakeFreshness(date: freshness),
-            revokeTimeout: revokeTimeout, connectWait: .zero, makeConnection: { _ in connection })
+            revokeTimeout: revokeTimeout, connectWait: .zero,
+            makeConnection: { _ in FakeDesktopClient(connection) })
     }
 }
 
@@ -226,5 +227,27 @@ struct AppModelTests {
 
     @Test func pinnedDesktopsTryTheNameBeforeTheAddress() {
         #expect(desktop().hosts == ["mac.example.ts.net", "100.64.0.7"])
+    }
+}
+
+@Suite("Connection banner state")
+struct ConnectionBannerStateTests {
+    @Test func theBannerHidesOnlyWhenHealthyAndLive() {
+        let state = ConnectionBannerState(transport: .connected, freshness: .live)
+        #expect(!state.isVisible)
+        #expect(ConnectionBannerState(transport: .offline, freshness: .live).isVisible)
+        #expect(ConnectionBannerState(transport: .connected, freshness: .cached(asOf: .now)).isVisible)
+    }
+
+    @Test func eachStateHasItsToneAndAText() {
+        #expect(TransportHealth.connected.tone == .success)
+        #expect(DataFreshness.cached(asOf: .now).tone == .warning)
+        #expect(TransportHealth.offline.tone == .critical)
+        let titles = [
+            TransportHealth.connected.title, TransportHealth.connecting.title,
+            TransportHealth.reconnecting.title, TransportHealth.offline.title,
+            DataFreshness.live.title, DataFreshness.cached(asOf: .now).title, DataFreshness.unavailable.title,
+        ]
+        #expect(titles.allSatisfy { !$0.contains(" · ") })
     }
 }

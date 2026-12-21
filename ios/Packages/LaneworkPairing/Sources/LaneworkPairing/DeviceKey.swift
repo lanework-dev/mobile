@@ -3,7 +3,7 @@ import Foundation
 
 /// Where a device key lives.
 public enum DeviceKeyProtection: String, Equatable, Sendable {
-    /// Secure Enclave, not exportable, `.userPresence` on each signature.
+    /// Secure Enclave, not exportable, this device only. Signing needs no prompt.
     case secureEnclave
     /// A software P-256 key in the Keychain (simulators and devices without the enclave).
     case keychain
@@ -60,15 +60,8 @@ public protocol DeviceSigningKey: Sendable {
     var protection: DeviceKeyProtection { get }
     var publicKey: DevicePublicKey { get }
     /// Signs with ES256. The result is the 64-byte `r || s` form a JWS uses.
-    /// A key with `.userPresence` asks the user (Face ID, Touch ID or passcode).
+    /// Never asks the user: Face ID for a sensitive command is the app's own check.
     func sign(_ message: Data) async throws -> Data
-    /// Ends the Face ID authorisation this key is bound to, so its next signature prompts (or fails
-    /// when it cannot prompt). Nothing for a key that needs no authorisation.
-    func invalidateAuthorization()
-}
-
-extension DeviceSigningKey {
-    public func invalidateAuthorization() {}
 }
 
 /// Keeps the one device key of this install.

@@ -6,7 +6,8 @@ import Observation
 /// One conversation: the cached transcript at once, then the live one; send and stop.
 @MainActor
 @Observable
-public final class TranscriptModel {
+// The send, earlier and stream parts are already split out; what is left is one state machine.
+public final class TranscriptModel {  // swiftlint:disable:this type_body_length
     public let row: SessionRow
     /// The transcript. Reading it makes a view depend on it; a streamed token does not notify (see
     /// `applyLive`), so a token redraws only the bubble that reads `stream`.
@@ -32,6 +33,10 @@ public final class TranscriptModel {
     public internal(set) var notice: String?
     public internal(set) var isSending = false
     public internal(set) var isStopping = false
+    /// Show the tasks and the Lanework context of every message. Kept here so the chat and its
+    /// details screen, two routes, read and set the same switch.
+    public var showsAllTasks = false
+    public var showsAllContext = false
     public var draft = "" {
         didSet { if draft != oldValue, !restoringDraft { saveDraft() } }
     }
@@ -47,6 +52,9 @@ public final class TranscriptModel {
     var stopClientId: String?
     /// Cache writes run in order, one after the other.
     private var writes: Task<Void, Never>?
+    /// Counts subscribe calls: a reply that comes back after a newer call started is stale.
+    private var subscribeGeneration = 0
+    private var isRunning = false
 
     public init(
         row: SessionRow, desktopId: String, backend: any SessionsBackend, cache: any SessionsCaching,
@@ -68,6 +76,10 @@ public final class TranscriptModel {
         !row.isReadOnly && !isSending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// The engine's last known state says running, but the link is down: the Mac may have finished
+    /// since. The typing bubble must not spin on a copy that cannot change.
+    public var isRunStatusUnknown: Bool { state.isRunning && !isLive }
+
     public var canStop: Bool { !row.isReadOnly && isLive && state.isRunning && !isStopping }
 
     // MARK: Running
@@ -75,6 +87,8 @@ public final class TranscriptModel {
     /// Shows the cache, then follows the Mac while the screen is open. Ends when cancelled.
     public func run() async {
         await loadCache()
+        isRunning = true
+        defer { isRunning = false }
         // The streams exist before the first subscribe, so no event is missed.
         let updates = await backend.transcriptUpdates()
         let notices = await backend.notices()
@@ -215,12 +229,22 @@ public final class TranscriptModel {
     /// continue from the cursor, is followed by a subscribe without `after`, which answers a snapshot.
     private func subscribe(fromCursor: Bool) async {
         buffering = true
+        subscribeGeneration += 1
+        let generation = subscribeGeneration
         var useCursor = fromCursor && !state.needsReload && state.cursor != nil
         for _ in 0..<2 {
             let after = useCursor ? state.cursor?.seq : nil
             do {
                 let result = try await backend.subscribe(
                     project: project, conversation: conversation, after: after)
+                // A newer subscribe started, or the screen closed, while this one was in flight:
+                // its subscription would be left open with nobody to read it.
+                if generation != subscribeGeneration || !isRunning {
+                    if result.subscription != subscription {
+                        await backend.unsubscribe(subscription: result.subscription)
+                    }
+                    return
+                }
                 if let previous = subscription, previous != result.subscription {
                     await backend.unsubscribe(subscription: previous)
                 }
@@ -230,11 +254,13 @@ public final class TranscriptModel {
             } catch is DecodingError where after != nil {
                 useCursor = false
             } catch {
+                guard generation == subscribeGeneration else { return }
                 isLive = false
                 notice = SessionsMessage.text(for: error)
                 break
             }
         }
+        guard generation == subscribeGeneration else { return }
         buffering = false
         let waiting = buffered
         buffered = []

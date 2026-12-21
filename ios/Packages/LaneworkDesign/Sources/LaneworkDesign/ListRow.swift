@@ -42,6 +42,7 @@ public struct ListRow<Trailing: View>: View {
             trailing
         }
         .padding(.vertical, Space.xs)
+        .frame(minHeight: Hit.minimum)
         .accessibilityElement(children: .combine)
     }
 }

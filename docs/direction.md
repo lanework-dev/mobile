@@ -40,7 +40,7 @@ Open on the desktop side (do not build on these yet): which projects a phone see
 
 Slices from the desktop plan: 0 contracts, 1 gateway shell, 2 pairing and ticket, 3 read-only sessions, 4 send and stop, 5 permission prompts, 6 Assistant, 7 board read-only, 8 hardening. Nothing from slice 3 onward ships until pair, revoke and the kill switch are proven on the desktop.
 
-So the phone starts with: the pairing flow (scan QR, SAS, Keychain and Secure Enclave key), the pinned WSS client, then a read-only session list and live transcript.
+So the phone starts with: the pairing flow (scan QR, SAS, Keychain and Secure Enclave key), the pinned WSS client, then the Assistant chat with its live transcript.
 
 ## Rules the phone must follow
 

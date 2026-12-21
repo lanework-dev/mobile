@@ -1,30 +1,27 @@
 import LaneworkDesign
 import SwiftUI
 
-/// What is known about the conversation, with Stop while the agent is running. Pushed from the
-/// (i) button or the model pill in the header; the tab bar stays hidden as in the chat.
+/// What is known about the conversation. A route (`ShellRoute.details`), pushed from the (i)
+/// button or the model pill in the chat's header, or from Home's title menu. Stop is in the chat.
 struct TranscriptDetails: View {
-    let model: TranscriptModel
-    let agentName: String
-    let agentAsset: String?
-    let stateName: String
-    @Binding var showsAllTasks: Bool
-    @Binding var showsAllContext: Bool
-    @Environment(\.dismiss) private var dismiss
+    @Bindable var model: TranscriptModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var snappy: Animation? { Motion.animation(.snappy, reduceMotion: reduceMotion) }
 
     var body: some View {
         List {
             Section {
                 Text(SessionPreview.text(model.row.item.title))
-                    .font(.headline)
+                    .font(LaneworkFont.headline)
             }
             Section("Details") {
                 LabeledContent("Agent") {
                     HStack(spacing: Space.xs) {
-                        if AgentIcon<EmptyView>.hasIcon(agentAsset) {
-                            AgentIcon(asset: agentAsset, size: 22) { EmptyView() }
+                        if AgentIcon<EmptyView>.hasIcon(model.agentAsset) {
+                            AgentIcon(asset: model.agentAsset, size: 22) { EmptyView() }
                         }
-                        Text(agentName)
+                        Text(model.agentName)
                     }
                 }
                 if !model.row.item.model.isEmpty {
@@ -33,27 +30,29 @@ struct TranscriptDetails: View {
                 if let project = model.row.projectName {
                     LabeledContent("Project", value: project)
                 }
-                LabeledContent("State", value: stateName)
+                LabeledContent("State", value: model.stateName)
                 if let age = model.freshnessLabel {
                     LabeledContent("Data", value: age)
                 }
             }
             Section("Messages") {
-                Toggle("Show tasks", isOn: $showsAllTasks.animation(.snappy))
-                Toggle("Show Lanework context", isOn: $showsAllContext.animation(.snappy))
-            }
-            if model.state.isRunning, !model.row.isReadOnly {
-                Section {
-                    Button("Stop", systemImage: "stop.fill", role: .destructive) {
-                        Task { await model.stop() }
-                        dismiss()
-                    }
-                    .disabled(!model.canStop)
-                }
+                Toggle("Show tasks", isOn: $model.showsAllTasks.animation(snappy))
+                Toggle("Show Lanework context", isOn: $model.showsAllContext.animation(snappy))
             }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)
+    }
+}
+
+extension TranscriptModel {
+    var agentName: String { AgentStyle(agent: row.item.agent).name }
+    var agentAsset: String? { AgentStyle(agent: row.item.agent).asset }
+
+    var stateName: String {
+        if row.isReadOnly { return "Read only" }
+        if state.isWaitingOnYou { return "Needs you" }
+        return state.isRunning ? "Working" : "Idle"
     }
 }

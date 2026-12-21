@@ -16,11 +16,24 @@ public protocol DesktopConnection: Sendable {
     func clearOutbox() async
     /// Whether the Mac is connected and lists `device.revoke`. An older Mac does not.
     func supportsDeviceRevoke() async -> Bool
-    /// Asks the Mac to remove this phone's device row. The Mac then closes the socket.
+    /// Whether the revoke asks for Face ID before it is signed (the prompt has no time limit of ours).
+    var revokeAsksFaceID: Bool { get }
+    /// Asks the Mac to remove this phone's device row. The Mac then closes the socket. Throws
+    /// `TransportError.authenticationCancelled` when the person turned Face ID down: nothing was sent.
     func revokeThisDevice() async throws
 }
 
+extension DesktopConnection {
+    public var revokeAsksFaceID: Bool { false }
+}
+
+/// Everything the app uses of one desktop's live client. `makeConnection` returns it, so a client
+/// that lacks a feature fails to compile instead of silently dropping the feature at run time.
+public typealias DesktopClient = DesktopConnection & SessionsBackend & ApprovalsBackend & AssistantBackend
+
 extension LaneworkClient: DesktopConnection {
+    public nonisolated var revokeAsksFaceID: Bool { allowOnceAsksFaceID }
+
     public func supportsDeviceRevoke() async -> Bool {
         desktopSupports(Capability.deviceRevoke)
     }

@@ -2,22 +2,6 @@ import LaneworkDesign
 import LaneworkProtocol
 import SwiftUI
 
-/// Owns the model of the conversation that is open, and runs it while the screen shows.
-struct TranscriptScreen: View {
-    @State private var model: TranscriptModel
-    private let approvals: ApprovalsModel?
-
-    init(model: TranscriptModel, approvals: ApprovalsModel? = nil) {
-        _model = State(initialValue: model)
-        self.approvals = approvals
-    }
-
-    var body: some View {
-        TranscriptView(model: model, approvals: approvals)
-            .task { await model.run() }
-    }
-}
-
 /// A live transcript with a composer. Messages and collapsed tool calls only.
 ///
 /// Built like Gemini: the user's words are a grey pill, the agent's text flows on the canvas, the
@@ -30,8 +14,7 @@ struct TranscriptView: View {
     var approvals: ApprovalsModel?
     var isAssistant = false
     var assistantChrome: AssistantHomeChrome?
-    @State private var activeCard: PermissionCardView?
-    @State private var position = ScrollPosition(edge: .bottom)
+    @Environment(ShellModel.self) private var shell: ShellModel?
     /// The reader is at the newest message: a new one pulls the list down, otherwise it waits.
     @State private var nearBottom = true
     /// The reader has scrolled up far enough to be offered the way back down.
@@ -42,18 +25,20 @@ struct TranscriptView: View {
     @State private var hasScrolled = false
     /// Tasks and context the reader opened from a message's menu.
     @State private var revealed: Set<String> = []
-    /// The details sheet shows tasks and Lanework context for every message at once.
-    @State var showsAllTasks = false
-    @State var showsAllContext = false
-    @State var showsDetails = false
+    /// Asking before Stop ends the agent's turn.
+    @State var confirmingStop = false
     static let avatarSize: CGFloat = 44
     @FocusState var composing: Bool
+    /// The keyboard was up when the menu opened, so closing the menu brings it back.
+    @State private var resumeComposing = false
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             if isEmptyAssistantHome, let chrome = assistantChrome {
-                AssistantHomeEmptyView(desktopName: chrome.desktopName) { suggestion in
+                AssistantHomeEmptyView(
+                    desktopName: chrome.desktopName, projectName: chrome.suggestionProjectName
+                ) { suggestion in
                     model.draft = suggestion
                     composing = true
                 }
@@ -64,40 +49,59 @@ struct TranscriptView: View {
             footer
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)
         .modifier(
             TranscriptToolbarModifier(
-                isEmptyAssistantHome: isEmptyAssistantHome,
                 assistantChrome: assistantChrome,
                 avatarView: avatarView,
-                infoButton: infoButton,
-                modelPill: modelPill
+                moreMenu: moreMenu,
+                modelPill: modelPill,
+                onOpenDetails: openDetails
             )
         )
-        .navigationDestination(isPresented: $showsDetails) { detailsScreen }
+        .confirmationDialog("Stop this session?", isPresented: $confirmingStop, titleVisibility: .visible) {
+            Button("Stop", role: .destructive) { Task { await model.stop() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The agent stops what it is doing. You can send it a new message afterwards.")
+        }
+        .onChange(of: shell?.coversHome ?? false) { _, open in handleSettings(open: open) }
         // Links in agent text open only for http(s), after the reader sees the host.
         .safeLinks()
         .laneworkFloatingBars()
-        .background {
-            if isEmptyAssistantHome {
-                AssistantBackground()
-            } else {
-                Palette.canvas.ignoresSafeArea()
-            }
+        .background { AssistantBackground() }
+    }
+
+    /// The one place the keyboard follows Home's Settings screen: it goes away when it opens and
+    /// comes back when Settings closes on its own, not when it closes for a pushed screen.
+    private func handleSettings(open: Bool) {
+        guard isAssistant else { return }
+        if open {
+            resumeComposing = composing
+            composing = false
+        } else {
+            if resumeComposing, shell?.restoresKeyboardOnClose ?? false { composing = true }
+            resumeComposing = false
         }
-        .sheet(item: $activeCard) { card in
-            if let approvals {
-                ApprovalSheetView(model: approvals, card: card)
-            }
-        }
+    }
+
+    /// Details is a route of its own, so it can be opened from anywhere and swiped back from.
+    func openDetails() {
+        shell?.push(.details(model.conversation))
+    }
+
+    /// Stop is offered while the agent runs and there is nothing to send in its place.
+    var offersStop: Bool { model.canStop && !model.canSend }
+
+    private func openApproval(_ card: PermissionCardView?) {
+        if let card { shell?.openApproval(card) }
     }
 
     /// The reader's opened messages, plus all of them when the menu says so.
     private func shown(_ rows: [ChatRow]) -> Set<String> {
         var keys = revealed
         for row in rows {
-            if showsAllTasks, let tasks = row.tasksID { keys.insert(tasks) }
-            if showsAllContext { keys.insert(ChatLayout.contextKey(row)) }
+            if model.showsAllTasks, let tasks = row.tasksID { keys.insert(tasks) }
+            if model.showsAllContext { keys.insert(ChatLayout.contextKey(row)) }
         }
         return keys
     }
@@ -149,11 +153,10 @@ struct TranscriptView: View {
         // A few points under the last bubble, nothing more. A content margin is part of the scroll
         // extent, so scrolling to the bottom and following a stream stop at it too.
         .contentMargins(.bottom, ChatInset.bottom, for: .scrollContent)
-        // The model pill floats over the top; the first message starts under it.
-        .contentMargins(.top, 44, for: .scrollContent)
+        // The model pill floats over the top of a chat; the first message starts under it.
+        .contentMargins(.top, assistantChrome == nil ? 44 : 0, for: .scrollContent)
         // At the bottom edge, also while the content grows: no scrolling to work out per update.
         .defaultScrollAnchor(ChatScroll.anchor)
-        .scrollPosition($position)
         .scrollDismissesKeyboard(.interactively)
         // Beside the children's own taps, so bubbles and buttons keep theirs.
         .simultaneousGesture(TapGesture().onEnded { composing = false })
@@ -167,7 +170,9 @@ struct TranscriptView: View {
             StickToBottom.showsJump(
                 contentHeight: geometry.contentSize.height, visibleMaxY: geometry.visibleRect.maxY)
         } action: { _, show in
-            withAnimation(.snappy(duration: 0.2)) { showsJump = show }
+            Motion.perform(.snappy(duration: Motion.Duration.standard), reduceMotion: reduceMotion) {
+                showsJump = show
+            }
         }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.visibleRect.minY < 80 && geometry.contentSize.height > geometry.visibleRect.height * 1.5
@@ -179,16 +184,25 @@ struct TranscriptView: View {
         }
         // Scrolling up to the top reads the next 50 older turns, once the reader has dragged the list.
         .onChange(of: nearTop) { if nearTop, hasScrolled { loadEarlier(proxy) } }
+        // The list opens on its newest message. The target is a row that exists (`ChatScroll.bottomID`),
+        // not the scroll view's bottom edge: that edge is only an estimate while a lazy stack has
+        // measured few rows, and scrolling to it left the visible part empty until the reader moved.
+        .onAppear { scrollToNewest(proxy) }
         // Only a new row moves the list, and without animation; text growing in place is held by
         // the anchor. Your own message always comes into view.
-        .onChange(of: model.outgoing.count) { position.scrollTo(edge: .bottom) }
-        .onChange(of: model.state.turns.count) { if nearBottom { position.scrollTo(edge: .bottom) } }
+        .onChange(of: model.outgoing.count) { scrollToNewest(proxy) }
+        .onChange(of: model.state.turns.count) {
+            if ChatScroll.followsNewTurn(nearBottom: nearBottom) { scrollToNewest(proxy) }
+        }
         .overlay(alignment: .bottom) { fade }
-        .overlay(alignment: .bottom) { jumpButton }
+        .overlay(alignment: .bottom) { jumpButton(proxy) }
     }
 
     private func content(_ proxy: ScrollViewProxy) -> some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
+        // Not lazy: a lazy stack estimates the rows it has not measured, and at the bottom of a long chat
+        // of very different row heights that left the visible part empty until the reader moved. The
+        // Mac sends pages of 50 turns, so laying them out is cheap and the height is exact.
+        VStack(alignment: .leading, spacing: 0) {
             if model.state.hasEarlier {
                 EarlierMessagesRow(
                     isLive: model.isLive, isLoading: model.isLoadingEarlier, load: { loadEarlier(proxy) }
@@ -211,15 +225,26 @@ struct TranscriptView: View {
                 .modifier(ChatRowWidth())
             }
             if waitingOnYou, toastCard == nil {
-                NeedsYouIndicator(open: approvals == nil ? nil : { activeCard = cardToOpen })
+                NeedsYouIndicator(open: approvals == nil ? nil : { openApproval(cardToOpen) })
                     .padding(.top, Space.m)
+            } else if model.isRunStatusUnknown {
+                Label("Connection lost. Status unknown.", systemImage: "wifi.slash")
+                    .font(LaneworkFont.secondary)
+                    .foregroundStyle(Palette.secondaryText)
+                    .padding(.top, typingGap)
             } else if model.state.isRunning, !isStreamingText {
                 TypingBubble()
                     .padding(.trailing, 120)
                     .padding(.top, typingGap)
                     .transition(.opacity)
             }
+            // The row the list scrolls to: it is always the last one, whatever is above it.
+            Color.clear.frame(height: 0).id(ChatScroll.bottomID)
         }
+    }
+
+    private func scrollToNewest(_ proxy: ScrollViewProxy) {
+        proxy.scrollTo(ChatScroll.bottomID, anchor: .bottom)
     }
 
     /// Content fades out under the composer instead of ending at a bar.
@@ -230,24 +255,6 @@ struct TranscriptView: View {
         )
         .frame(height: ChatInset.fade)
         .allowsHitTesting(false)
-    }
-
-    @ViewBuilder private var jumpButton: some View {
-        if showsJump {
-            Button {
-                withAnimation(.snappy) { position.scrollTo(edge: .bottom) }
-            } label: {
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 15, weight: .light))
-                    .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .laneworkGlass(in: Circle())
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, Space.m)
-            .accessibilityLabel("Go to latest message")
-            .transition(.scale(scale: 0.6).combined(with: .opacity))
-        }
     }
 
     /// Reads older turns, then puts the reader back on the message they were on.
@@ -263,7 +270,7 @@ struct TranscriptView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             if let approvals, let card = toastCard {
-                ApprovalToast(model: approvals, card: card, open: { activeCard = card })
+                ApprovalToast(model: approvals, card: card, open: { openApproval(card) })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let approvals, approvals.notice != nil {
                 AnsweredToast(model: approvals)
@@ -302,6 +309,26 @@ struct TranscriptView: View {
     }
 }
 
+extension TranscriptView {
+    @ViewBuilder private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        if showsJump {
+            Button {
+                Motion.perform(.snappy, reduceMotion: reduceMotion) { scrollToNewest(proxy) }
+            } label: {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 15, weight: .light))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .laneworkGlass(in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, Space.m)
+            .accessibilityLabel("Go to latest message")
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
+    }
+}
+
 /// The top of the list when the Mac holds older turns: a button while it can be read, a note offline.
 struct EarlierMessagesRow: View {
     let isLive: Bool
@@ -328,5 +355,10 @@ struct EarlierMessagesRow: View {
 /// content sideways, so a row briefly wider than the screen shifted the whole list left.
 enum ChatScroll {
     static let anchor = UnitPoint.bottomLeading
+    /// The empty last row of the list: scrolling to it brings the newest message into view, with the
+    /// rows around it laid out, which the scroll view's bottom edge does not while rows are estimated.
+    static let bottomID = "lanework.chat.bottom"
 
+    /// A new turn pulls the list down only when the reader is already at the newest message.
+    static func followsNewTurn(nearBottom: Bool) -> Bool { nearBottom }
 }

@@ -12,8 +12,8 @@ public enum ApprovalBlock: Equatable, Sendable {
 
     public var message: String {
         switch self {
-        case .offline: "You are offline. Connect to your Mac to answer. Nothing is queued."
-        case .managed: "A conductor manages this prompt, so it is read only."
+        case .offline: "Your Mac is not reachable. Connect to answer. Nothing is queued."
+        case .managed: UserMessage.promptManaged
         }
     }
 }
@@ -57,6 +57,8 @@ public final class ApprovalsModel {
     public private(set) var cards: [PermissionCardView] = []
     public private(set) var phase: Phase = .loading
     public private(set) var isConnected = false
+    /// When the cards were last read from the Mac. Nil if never.
+    public private(set) var confirmedAt: Date?
     /// Set when a prompt went away because the Mac answered it. Cleared by ``dismissNotice()``.
     public private(set) var notice: ApprovalNotice?
     /// Cards with an answer in flight.
@@ -126,6 +128,7 @@ public final class ApprovalsModel {
             failures = failures.filter { live.contains($0.key) }
             confirmedWithFaceID = confirmedWithFaceID.filter { live.contains($0) }
             phase = .loaded
+            confirmedAt = Date()
             if changed { didChange?() }
         } catch {
             phase = .failed(ApprovalsMessage.text(for: error))
@@ -235,7 +238,7 @@ public final class ApprovalsModel {
     nonisolated static func ordered(_ cards: [PermissionCardView]) -> [PermissionCardView] {
         cards.sorted { lhs, rhs in
             let (left, right) = (
-                SessionsListModel.instant(lhs.askedAt), SessionsListModel.instant(rhs.askedAt)
+                WireDate.instant(lhs.askedAt), WireDate.instant(rhs.askedAt)
             )
             if left != right { return left < right }
             return lhs.requestId < rhs.requestId
@@ -243,32 +246,13 @@ public final class ApprovalsModel {
     }
 }
 
-/// Words for what can go wrong with an answer. Never the Mac's own text, never a secret.
+/// Words for what can go wrong with an answer. The sentences live in `UserMessage`.
 public enum ApprovalsMessage {
     public static func text(for error: any Error) -> String {
-        if let body = error as? ErrorBody { return text(for: body) }
-        switch error as? TransportError {
-        case .authenticationCancelled:
-            return "Face ID was cancelled. Nothing was sent."
-        case .proofFailed:
-            return "This phone could not confirm it is you. Nothing was sent."
-        case .notConnected:
-            return "You are offline. Nothing was sent."
-        case .connectionLost, .network, .timeout:
-            return "Your Mac did not answer. Try again."
-        default:
-            return "Something went wrong. Try again."
-        }
+        UserMessage.text(for: error, subject: .prompt)
     }
 
     public static func text(for body: ErrorBody) -> String {
-        switch body.code {
-        case .managed: ApprovalBlock.managed.message
-        case .forbiddenScope, .unauthorized: "This phone is not allowed to answer prompts."
-        case .rateLimited: "Too many requests. Try again in a moment."
-        case .notReady: "Your Mac is not ready yet. Try again in a moment."
-        case .revoked: "Your Mac removed this phone. Pair again to continue."
-        default: "Something went wrong. Try again."
-        }
+        UserMessage.text(for: body, subject: .prompt)
     }
 }

@@ -3,7 +3,7 @@ import LaneworkProtocol
 import LaneworkTransport
 import Observation
 
-/// The Assistant tab: resolves the Mac's Assistant conversation, caches it per desktop, and
+/// The Home screen's model: resolves the Mac's Assistant conversation, caches it per desktop, and
 /// drives its transcript through the shared `TranscriptModel`.
 @MainActor
 @Observable
@@ -21,6 +21,8 @@ public final class AssistantModel {
     public private(set) var projects: [ProjectItem] = []
     public private(set) var selectedProjectId: String?
     public private(set) var isLive = false
+    /// A project the reader picked is opening on the Mac.
+    public private(set) var isSwitchingProject = false
 
     private let desktopId: String
     private let backend: any AssistantBackend
@@ -28,6 +30,9 @@ public final class AssistantModel {
     private let cache: any SessionsCaching
     private let now: @Sendable () -> Date
     private var loadedCache = false
+    /// Bumped by every user or refresh choice of a project; an open that returns after a newer one
+    /// started is stale and must not replace the screen.
+    private var openEpoch = 0
 
     public init(
         desktopId: String,
@@ -53,8 +58,9 @@ public final class AssistantModel {
                 await refresh()
             case .waiting, .stopped:
                 isLive = false
+                // Nothing cached and no socket: the Mac was not asked, so this is not "not opened".
                 if transcript == nil, phase == .loading {
-                    phase = .notOpenedOnMac
+                    phase = .failed(SessionsMessage.text(for: TransportError.notConnected))
                 }
             case .idle, .connecting:
                 isLive = false
@@ -78,6 +84,8 @@ public final class AssistantModel {
                 phase = .notOpenedOnMac
                 return
             }
+            openEpoch += 1
+            isSwitchingProject = false
             if let chosen = selectedProjectId, fetchedProjects.contains(where: { $0.id == chosen }) {
                 await openProject(chosen)
             } else {
@@ -92,9 +100,19 @@ public final class AssistantModel {
     public func selectProject(_ projectId: String) async {
         guard projects.contains(where: { $0.id == projectId }) else { return }
         selectedProjectId = projectId
-        if isLive {
-            await openProject(projectId)
+        openEpoch += 1
+        guard isLive else {
+            // The Mac cannot open it now. Say so instead of keeping the last project's chat under
+            // the new name; Reload (or the next connect) opens the choice.
+            transcript = nil
+            phase = .failed(SessionsMessage.text(for: TransportError.notConnected))
+            return
         }
+        let epoch = openEpoch
+        isSwitchingProject = true
+        await openProject(projectId, userChoice: true)
+        // A newer choice owns the indicator now.
+        if epoch == openEpoch { isSwitchingProject = false }
     }
 
     private func loadCache() async {
@@ -113,29 +131,37 @@ public final class AssistantModel {
     }
 
     private func openFirstAvailable(in projects: [ProjectItem]) async {
+        let epoch = openEpoch
         for project in projects {
             do {
                 let result = try await backend.assistantOpen(project: project.id)
+                guard epoch == openEpoch else { return }
                 await applyOpened(project: project.id, conversation: result.conversation)
                 return
             } catch let error as ErrorBody where error.code == .gone {
+                guard epoch == openEpoch else { return }
                 continue
             } catch {
+                guard epoch == openEpoch else { return }
                 await handleOpenError(error)
                 return
             }
         }
+        guard epoch == openEpoch else { return }
         try? await cache.clearAssistantConversation(desktopId: desktopId, at: now())
         transcript = nil
         phase = .notOpenedOnMac
     }
 
-    private func openProject(_ projectId: String) async {
+    private func openProject(_ projectId: String, userChoice: Bool = false) async {
+        let epoch = openEpoch
         do {
             let result = try await backend.assistantOpen(project: projectId)
+            guard epoch == openEpoch else { return }
             await applyOpened(project: projectId, conversation: result.conversation)
         } catch {
-            await handleOpenError(error)
+            guard epoch == openEpoch else { return }
+            await handleOpenError(error, userChoice: userChoice)
         }
     }
 
@@ -149,7 +175,9 @@ public final class AssistantModel {
         phase = .ready
     }
 
-    private func handleOpenError(_ error: any Error) async {
+    /// A refresh keeps the chat on screen when it fails; a project the reader chose must not, or the
+    /// old project's chat would sit under the new name.
+    private func handleOpenError(_ error: any Error, userChoice: Bool = false) async {
         if let body = error as? ErrorBody {
             switch body.code {
             case .gone:
@@ -159,9 +187,13 @@ public final class AssistantModel {
             case .unsupportedCapability, .forbiddenScope:
                 if transcript == nil { phase = .unsupported }
             default:
-                if transcript == nil { phase = .failed(SessionsMessage.text(for: body)) }
+                if transcript == nil || userChoice {
+                    transcript = nil
+                    phase = .failed(SessionsMessage.text(for: body))
+                }
             }
-        } else if transcript == nil {
+        } else if transcript == nil || userChoice {
+            transcript = nil
             phase = .failed(SessionsMessage.text(for: error))
         }
     }

@@ -2,14 +2,13 @@ import Foundation
 import LaneworkPairing
 import Synchronization
 
-/// The device key after one authorisation, shared by every desktop's client, so switching desktops
-/// asks nothing. A client asks again only when it already got the key once (its signature failed,
-/// so the authorisation ran out): then the key is loaded anew, which prompts again. A cancelled
-/// check caches nothing.
+/// The device key, loaded once and shared by every desktop's client. Loading never prompts (the key
+/// needs no Face ID). A client asks for it again only when it already got the key once (its
+/// signature failed): then the key is loaded anew. A failed load caches nothing.
 ///
-/// ``forget()`` ends the authorisation: it invalidates the shared key and makes every
-/// ``LaunchSigner`` made by ``signer(deviceId:stepUp:)`` forget its own copy. The app calls it when
-/// the scene goes to the background, so the next connect or command asks again.
+/// ``forget()`` drops the shared key and makes every ``LaunchSigner`` made by
+/// ``signer(deviceId:stepUp:)`` forget its own copy. The app calls it when the scene goes to the
+/// background.
 public actor LaunchKey {
     private let load: @Sendable () async throws -> any DeviceSigningKey
     private var cached: (any DeviceSigningKey)?
@@ -20,7 +19,7 @@ public actor LaunchKey {
 
     public init(load: @escaping @Sendable () async throws -> any DeviceSigningKey) { self.load = load }
 
-    /// The authorised key for `client`, loading (and so prompting) when none is kept.
+    /// The key for `client`, loading it when none is kept.
     public func key(for client: UUID) async throws -> any DeviceSigningKey {
         if let cached, served.insert(client).inserted { return cached }
         let started = generation
@@ -55,10 +54,9 @@ public actor LaunchKey {
         }
     }
 
-    /// Invalidates the shared authorisation and makes every registered signer forget its key.
+    /// Drops the shared key and makes every registered signer forget its key.
     public func forget() async {
         generation += 1
-        cached?.invalidateAuthorization()
         cached = nil
         served.removeAll()
         let live = signers.withLock { list in

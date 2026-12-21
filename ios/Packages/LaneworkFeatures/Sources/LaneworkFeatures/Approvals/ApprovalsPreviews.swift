@@ -58,33 +58,5 @@
         NavigationStack { ApprovalsView(model: previewModel(connected: true, cards: [])) }
             .preferredColorScheme(.light)
     }
-
-    #Preview("Approval detail, light") {
-        NavigationStack {
-            ApprovalDetailView(model: previewModel(connected: true), requestId: "r1")
-        }
-        .preferredColorScheme(.light)
-    }
-
-    #Preview("Approval detail, dark") {
-        NavigationStack {
-            ApprovalDetailView(model: previewModel(connected: true), requestId: "r1")
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    #Preview("Approval offline, dark") {
-        NavigationStack {
-            ApprovalDetailView(model: previewModel(connected: false), requestId: "r1")
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    #Preview("Approval read only, light") {
-        NavigationStack {
-            ApprovalDetailView(model: previewModel(connected: true), requestId: "r3")
-        }
-        .preferredColorScheme(.light)
-    }
 // swiftlint:enable opening_brace
 #endif

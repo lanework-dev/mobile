@@ -9,42 +9,43 @@ import Testing
 
 // Fake values only: software keys, no real prompt.
 
-/// A software key that counts how often its authorisation was invalidated.
-private final class TrackedKey: DeviceSigningKey, Sendable {
-    private let key = SoftwareDeviceKey()
-    private let invalidations = Mutex(0)
-
-    var invalidated: Int { invalidations.withLock { $0 } }
-    var protection: DeviceKeyProtection { .keychain }
-    var publicKey: DevicePublicKey { key.publicKey }
-    func sign(_ message: Data) async throws -> Data { try await key.sign(message) }
-    func invalidateAuthorization() { invalidations.withLock { $0 += 1 } }
-}
-
-/// Counts the checks a provider shows and hands out tracked keys.
+/// Counts how often a key was loaded (`ask`, the key provider) and how often the person was asked
+/// (`confirm`, the app's own check). A key load never asks the person.
 private final class Checks: Sendable {
     private struct State {
-        var shown = 0
-        var keys: [TrackedKey] = []
+        var loads = 0
+        var confirmations = 0
         var refuse = false
+        var refuseLoad = false
     }
 
     private let state = Mutex(State())
 
-    var shown: Int { state.withLock { $0.shown } }
-    var keys: [TrackedKey] { state.withLock { $0.keys } }
+    /// Key loads.
+    var shown: Int { state.withLock { $0.loads } }
+    /// Face ID checks.
+    var confirmed: Int { state.withLock { $0.confirmations } }
     func refuseNext() { state.withLock { $0.refuse = true } }
+    func failNextLoad() { state.withLock { $0.refuseLoad = true } }
 
     func ask() throws -> any DeviceSigningKey {
         try state.withLock { state in
-            state.shown += 1
+            state.loads += 1
+            if state.refuseLoad {
+                state.refuseLoad = false
+                throw LAError(.userCancel)
+            }
+        }
+        return SoftwareDeviceKey()
+    }
+
+    func confirm() throws {
+        try state.withLock { state in
+            state.confirmations += 1
             if state.refuse {
                 state.refuse = false
                 throw LAError(.userCancel)
             }
-            let key = TrackedKey()
-            state.keys.append(key)
-            return key
         }
     }
 }
@@ -65,7 +66,6 @@ struct LaunchSignerForgetTests {
         _ = try await signer.commandProof(method: .sessionsStop, clientId: "c", params: .object([:]))
         #expect(checks.shown == 1)
         await signer.forget()
-        #expect(checks.keys.first?.invalidated == 1)
         _ = try await signer.ticketAuthorization()
         #expect(checks.shown == 2)
     }
@@ -113,7 +113,6 @@ struct LaunchKeyTests {
 
         await launchKey.forget()
         #expect(await !launchKey.isAuthorized)
-        #expect(checks.keys.first?.invalidated ?? 0 >= 1)
         // Both signers forgot their copy: the next proof of either asks once more.
         _ = try await first.commandProof(method: .sessionsStop, clientId: "c", params: .object([:]))
         _ = try await second.commandProof(method: .sessionsStop, clientId: "c", params: .object([:]))
@@ -132,9 +131,9 @@ struct LaunchKeyTests {
         #expect(own.shown == 2)
     }
 
-    @Test func aCancelledCheckCachesNothing() async throws {
+    @Test func aFailedLoadCachesNothing() async throws {
         let checks = Checks()
-        checks.refuseNext()
+        checks.failNextLoad()
         let launchKey = LaunchKey { try checks.ask() }
         let signer = launchKey.signer(deviceId: "a")
         await #expect(throws: TransportError.authenticationCancelled) {
@@ -151,44 +150,72 @@ struct AllowOnceStepUpTests {
     private func signer(_ launch: Checks, _ stepUp: Checks, willPrompt: Bool = true) -> LaunchSigner {
         LaunchSigner(
             deviceId: "dev",
-            stepUp: LaunchSigner.StepUp(willPrompt: { willPrompt }, authorize: { try stepUp.ask() })
+            stepUp: LaunchSigner.StepUp(willPrompt: { willPrompt }, confirm: { _ in try stepUp.confirm() })
         ) { try launch.ask() }
     }
 
-    @Test func allowOnceAsksAFreshCheckEveryTimeAndEndsIt() async throws {
-        let (launch, fresh) = (Checks(), Checks())
-        let signer = signer(launch, fresh)
+    @Test func connectingAndEveryCommandButAllowOnceNeverAskTheUser() async throws {
+        let (launch, check) = (Checks(), Checks())
+        let signer = signer(launch, check)
         _ = try await signer.ticketAuthorization()
-        let params = try answer(.allowOnce)
-        _ = try await signer.commandProof(method: .permissionAnswer, clientId: "cid", params: params)
-        _ = try await signer.commandProof(method: .permissionAnswer, clientId: "cid", params: params)
-        #expect(fresh.shown == 2)
-        #expect(fresh.keys.allSatisfy { $0.invalidated == 1 })
-        // The launch authorisation is untouched.
-        #expect(launch.shown == 1)
-        #expect(launch.keys.first?.invalidated == 0)
-    }
-
-    @Test func denyAndQuestionAnswersStayOneTap() async throws {
-        let (launch, fresh) = (Checks(), Checks())
-        let signer = signer(launch, fresh)
         _ = try await signer.commandProof(
             method: .permissionAnswer, clientId: "cid", params: try answer(.deny))
         _ = try await signer.commandProof(
             method: .permissionAnswer, clientId: "cid", params: try answer(.allowOnce, answers: ["Q": "A"]))
         _ = try await signer.commandProof(method: .sessionsSend, clientId: "cid", params: .object([:]))
-        #expect(fresh.shown == 0)
+        _ = try await signer.commandProof(method: .sessionsStop, clientId: "cid", params: .object([:]))
+        #expect(check.confirmed == 0)
         #expect(launch.shown == 1)
     }
 
-    @Test func aCancelledStepUpSendsNothing() async throws {
-        let (launch, fresh) = (Checks(), Checks())
-        fresh.refuseNext()
-        let signer = signer(launch, fresh)
+    @Test func allowOnceAsksTheUserEveryTime() async throws {
+        let (launch, check) = (Checks(), Checks())
+        let signer = signer(launch, check)
+        _ = try await signer.ticketAuthorization()
+        let params = try answer(.allowOnce)
+        for expected in 1...3 {
+            _ = try await signer.commandProof(method: .permissionAnswer, clientId: "cid", params: params)
+            #expect(check.confirmed == expected)
+        }
+        // The key is the one kept for connecting: it was loaded once.
+        #expect(launch.shown == 1)
+    }
+
+    @Test func unpairAsksTheUserBeforeItIsSigned() async throws {
+        let (launch, check) = (Checks(), Checks())
+        let signer = signer(launch, check)
+        for expected in 1...2 {
+            _ = try await signer.commandProof(
+                method: .deviceRevoke, clientId: "cid", params: .object([:]))
+            #expect(check.confirmed == expected)
+        }
+    }
+
+    @Test func aRefusedCheckOnUnpairSignsNothing() async throws {
+        let (launch, check) = (Checks(), Checks())
+        check.refuseNext()
+        let signer = signer(launch, check)
+        await #expect(throws: TransportError.authenticationCancelled) {
+            _ = try await signer.commandProof(
+                method: .deviceRevoke, clientId: "cid", params: .object([:]))
+        }
+        #expect(launch.shown == 0)
+    }
+
+    @Test func aRefusedCheckSignsAndSendsNothing() async throws {
+        let (launch, check) = (Checks(), Checks())
+        check.refuseNext()
+        let signer = signer(launch, check)
         await #expect(throws: TransportError.authenticationCancelled) {
             _ = try await signer.commandProof(
                 method: .permissionAnswer, clientId: "cid", params: try answer(.allowOnce))
         }
+        // Nothing was signed: the key was not even loaded.
+        #expect(launch.shown == 0)
+        // The next Allow once asks again.
+        _ = try await signer.commandProof(
+            method: .permissionAnswer, clientId: "cid", params: try answer(.allowOnce))
+        #expect(check.confirmed == 2)
     }
 
     @Test func withoutAStepUpAllowOnceUsesTheKeptKey() async throws {
@@ -205,6 +232,13 @@ struct AllowOnceStepUpTests {
     @Test func stepsUpReportsWhetherTheCheckPrompts() {
         #expect(signer(Checks(), Checks(), willPrompt: true).stepsUpAllowOnce)
         #expect(!signer(Checks(), Checks(), willPrompt: false).stepsUpAllowOnce)
+    }
+
+    @Test func onlyAllowOnceAndUnpairStepUp() throws {
+        #expect(LaunchSigner.requiresStepUp(method: .deviceRevoke, params: .object([:])))
+        #expect(LaunchSigner.requiresStepUp(method: .permissionAnswer, params: try answer(.allowOnce)))
+        #expect(!LaunchSigner.requiresStepUp(method: .permissionAnswer, params: try answer(.deny)))
+        #expect(!LaunchSigner.requiresStepUp(method: .sessionsStop, params: .object([:])))
     }
 
     @Test func onlyAToolAllowOnceIsAnAllowOnce() throws {

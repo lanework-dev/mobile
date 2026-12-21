@@ -104,19 +104,13 @@ struct QuestionDraftTests {
         )
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(50))
-
-        window.rootViewController = UIHostingController(
-            rootView: NavigationStack { ApprovalDetailView(model: model, requestId: "q1") }
-        )
-        window.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(50))
+        await layOutUntilStable(window)
 
         window.rootViewController = UIHostingController(
             rootView: NavigationStack { ApprovalsView(model: model) }
         )
         window.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(50))
+        await layOutUntilStable(window)
         window.isHidden = true
     }
 }

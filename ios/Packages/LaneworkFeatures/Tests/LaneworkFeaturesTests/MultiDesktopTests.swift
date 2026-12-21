@@ -15,6 +15,7 @@ private func mac(_ id: String, _ name: String, host: String) -> PinnedDesktop {
 
 private let alpha = mac("AAAAAAAAAAAAAAAAAAAAAA", "Alpha Mac", host: "100.64.0.1")
 private let beta = mac("BBBBBBBBBBBBBBBBBBBBBB", "Beta Mac", host: "100.64.0.2")
+private let gamma = mac("CCCCCCCCCCCCCCCCCCCCCC", "Gamma Mac", host: "100.64.0.3")
 
 /// Freshness per desktop, so a test can tell which desktop's data a screen shows.
 private struct PerDesktopFreshness: FreshnessReading {
@@ -45,16 +46,19 @@ private struct Rig {
     let wiper = FakeWiper()
     let connections = Connections()
 
-    init(saved: [PinnedDesktop] = [alpha, beta], selected: String? = nil, dates: [String: Date] = [:]) {
+    init(
+        saved: [PinnedDesktop] = [alpha, beta], selected: String? = nil, dates: [String: Date] = [:],
+        cache: (any SessionsCaching)? = nil
+    ) {
         pinned = InMemoryPinnedDesktopStore(saved)
         selection = InMemoryDesktopSelection(selected)
         let connections = self.connections
         model = AppModel(
             pairing: PairingModel(
                 camera: FakeCamera(current: .authorized), keyStore: InMemoryDeviceKeyStore(), pinned: pinned),
-            pinned: pinned, wiper: wiper, freshness: PerDesktopFreshness(dates: dates),
+            pinned: pinned, wiper: wiper, freshness: PerDesktopFreshness(dates: dates), cache: cache,
             revokeTimeout: .milliseconds(200), connectWait: .milliseconds(200), selection: selection,
-            makeConnection: { connections.make($0) })
+            makeConnection: { FakeDesktopClient(connections.make($0)) })
     }
 }
 
@@ -122,6 +126,59 @@ struct MultiDesktopTests {
         first?.emit(.connected(Endpoint(host: "100.64.0.1", port: 38842)))
         try? await Task.sleep(for: .milliseconds(50))
         #expect(rig.model.connection == .idle)
+    }
+
+    @Test func twoQuickSelectionsLeaveOnlyTheLastDesktopConnected() async {
+        let rig = Rig(saved: [alpha, beta, gamma], selected: alpha.desktopId)
+        await rig.model.restore()
+        // Both taps arrive before either switch has finished.
+        let first = Task { await rig.model.select(beta) }
+        let second = Task { await rig.model.select(gamma) }
+        await first.value
+        await second.value
+        #expect(rig.model.phase == .paired(gamma))
+        #expect(rig.selection.selectedId() == gamma.desktopId)
+        #expect(rig.connections.latest(gamma)?.started == 1)
+        #expect(rig.connections.latest(gamma)?.stopped == 0)
+        #expect(rig.connections.latest(alpha)?.stopped == 1)
+        // Whatever was started of the middle one was stopped again.
+        #expect(rig.connections.latest(beta)?.started == rig.connections.latest(beta)?.stopped)
+        // A late state from a replaced connection paints nothing.
+        rig.connections.latest(beta)?.emit(.stopped(.pinMismatch))
+        rig.connections.latest(alpha)?.emit(.stopped(.pinMismatch))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(rig.model.connection == .idle)
+    }
+
+    @Test func selectingTheSameDesktopTwiceConnectsItOnce() async {
+        let rig = Rig(selected: alpha.desktopId)
+        await rig.model.restore()
+        let first = Task { await rig.model.select(beta) }
+        let second = Task { await rig.model.select(beta) }
+        await first.value
+        await second.value
+        #expect(rig.connections.latest(beta)?.started == 1)
+        #expect(rig.connections.latest(beta)?.stopped == 0)
+    }
+
+    @Test func pairingTheSelectedDesktopAgainKeepsItSelectedWithNewModels() async {
+        let rig = Rig(saved: [alpha], selected: alpha.desktopId, cache: FakeSessionsCache())
+        await rig.model.restore()
+        let oldApprovals = rig.model.approvals
+        let oldAssistant = rig.model.assistant
+        #expect(oldApprovals != nil && oldAssistant != nil)
+        let oldConnection = rig.connections.latest(alpha)
+        await rig.model.pairing.onPaired?(alpha)
+        #expect(rig.model.phase == .paired(alpha))
+        #expect(rig.selection.selectedId() == alpha.desktopId)
+        #expect(rig.model.desktops == [alpha])
+        // The old connection stopped and a new one runs, with models that are new objects:
+        // the Assistant screen keys its run tasks on that identity.
+        #expect(oldConnection?.stopped == 1)
+        #expect(rig.connections.latest(alpha) !== oldConnection)
+        #expect(rig.connections.latest(alpha)?.started == 1)
+        #expect(rig.model.approvals != nil && rig.model.approvals !== oldApprovals)
+        #expect(rig.model.assistant != nil && rig.model.assistant !== oldAssistant)
     }
 
     @Test func removingTheSelectedDesktopWipesOnlyItAndSelectsTheOther() async {

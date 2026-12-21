@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// A page-level empty state: icon, title and description, optional action.
+/// A page-level empty state: icon, title and description, optional action. It paints no background of
+/// its own: the screen that hosts it owns the page colour (a sheet's elevated `systemBackground` would
+/// otherwise differ from the navigation bar's page colour).
 public struct EmptyState<Action: View>: View {
     private let systemImage: String
     private let title: String
     private let message: String
     private let action: Action
+    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 36
 
     public init(
         systemImage: String,
@@ -22,21 +25,20 @@ public struct EmptyState<Action: View>: View {
     public var body: some View {
         VStack(spacing: Space.m) {
             Image(systemName: systemImage)
-                .font(.system(size: 36, weight: .light))
+                .font(.system(size: iconSize, weight: .light))
                 .foregroundStyle(Palette.secondaryText)
                 .accessibilityHidden(true)
             VStack(spacing: Space.xs) {
-                Text(title).font(LaneworkFont.title)
+                Text(title).font(LaneworkFont.title).multilineTextAlignment(.center)
                 Text(message)
-                    .font(LaneworkFont.secondary)
+                    .font(LaneworkFont.body)
                     .foregroundStyle(Palette.secondaryText)
                     .multilineTextAlignment(.center)
             }
-            action
+            action.controlSize(.large)
         }
         .padding(Space.l)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.background)
         .accessibilityElement(children: .contain)
     }
 }

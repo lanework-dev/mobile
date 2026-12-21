@@ -151,6 +151,7 @@ private struct TurnRow: View {
     let row: ChatRow
     let revealed: Set<String>
     let toggle: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let role: LaneworkEnvelope.Role = turn.role == .user ? .user : .assistant
@@ -169,13 +170,13 @@ private struct TurnRow: View {
             if let tasks = row.tasksID {
                 Button(
                     revealed.contains(tasks) ? "Hide tasks" : "Show tasks", systemImage: "checklist"
-                ) { withAnimation(.snappy) { toggle(tasks) } }
+                ) { Motion.perform(.snappy, reduceMotion: reduceMotion) { toggle(tasks) } }
             }
             if hasContext {
                 Button(
                     revealed.contains(contextKey) ? "Hide Lanework context" : "Show Lanework context",
                     systemImage: "info.circle"
-                ) { withAnimation(.snappy) { toggle(contextKey) } }
+                ) { Motion.perform(.snappy, reduceMotion: reduceMotion) { toggle(contextKey) } }
             }
         }
         if turn.role == .user {

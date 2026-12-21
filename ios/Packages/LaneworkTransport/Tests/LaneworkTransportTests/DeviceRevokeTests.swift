@@ -34,7 +34,7 @@ struct DeviceRevokeTests {
         // Not a removal to explain and not an error: the supervisor ends quietly.
         await until("idle") { await harness.client.currentState == .idle }
         harness.clock.advance(by: .seconds(3600))
-        try? await Task.sleep(for: .milliseconds(50))
+        await quiesce()
         #expect(harness.connector.attempts.count == 1)
         #expect(await harness.client.currentState == .idle)
     }

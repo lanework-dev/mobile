@@ -1,30 +1,91 @@
-import Foundation
+import SwiftUI
 import Testing
 
 @testable import LaneworkDesign
 
-@Test func bannerHiddenWhenConnectedAndLive() {
-    let state = ConnectionBannerState(transport: .connected, freshness: .live)
-    #expect(!state.isVisible)
+struct AvatarBadgeTests {
+    @Test func initialsUseFirstAndLastWord() {
+        #expect(AvatarBadge.initials(for: "Phuong Phung") == "PP")
+        #expect(AvatarBadge.initials(for: "ada lovelace king") == "AK")
+        #expect(AvatarBadge.initials(for: "lanework") == "L")
+        #expect(AvatarBadge.initials(for: "  ") == "?")
+        #expect(AvatarBadge.initials(for: "") == "?")
+    }
+
+    @Test func accessibilityLabelNamesWaitingApprovals() {
+        #expect(AvatarBadge.accessibilityLabel(name: "Phuong", count: 3) == "Approvals, 3 waiting")
+        #expect(AvatarBadge.accessibilityLabel(name: "Phuong", count: 0) == "Phuong")
+    }
+
+    @Test func badgeTextCapsAt99() {
+        #expect(AvatarBadge.badgeText(count: 0) == nil)
+        #expect(AvatarBadge.badgeText(count: -1) == nil)
+        #expect(AvatarBadge.badgeText(count: 7) == "7")
+        #expect(AvatarBadge.badgeText(count: 100) == "99+")
+    }
 }
 
-@Test func bannerShowsWhenEitherStateIsDegraded() {
-    #expect(ConnectionBannerState(transport: .offline, freshness: .live).isVisible)
-    #expect(ConnectionBannerState(transport: .connected, freshness: .cached(asOf: .now)).isVisible)
+struct ShieldBadgeTests {
+    @Test func accessibilityLabelNamesWaitingApprovals() {
+        #expect(ShieldBadge.accessibilityLabel(count: 3) == "Approvals, 3 waiting")
+        #expect(ShieldBadge.accessibilityLabel(count: 0) == "Approvals")
+    }
+
+    @Test func roundButtonsUseTheTouchTargetSize() {
+        #expect(Hit.minimum == 44)
+    }
 }
 
-@Test func transportAndFreshnessAreIndependent() {
-    // A healthy link can still show cached data, and an offline link can show live-stamped data.
-    #expect(TransportHealth.connected.tone == .success)
-    #expect(DataFreshness.cached(asOf: .now).tone == .warning)
-    #expect(TransportHealth.offline.tone == .critical)
+struct TokenTests {
+    @Test func spaceScaleIsAscending() {
+        let scale = [Space.xs, Space.s, Space.sm, Space.m, Space.l, Space.xl, Space.xxl]
+        #expect(scale == scale.sorted())
+        #expect([Space.xs, Space.s, Space.sm, Space.m, Space.l] == [4, 8, 12, 16, 24])
+    }
+
+    @Test func settingsRowsAreCompactAndHittable() {
+        #expect(SettingsMetrics.rowHeight == 48)
+        #expect(SettingsMetrics.rowHeight >= Hit.minimum)
+        #expect(SettingsMetrics.tileSide == 30)
+        #expect(SettingsMetrics.profileIcon == 44)
+        #expect(SettingsMetrics.profileHeight >= SettingsMetrics.profileIcon)
+    }
+
+    @Test func hitTargetIs44() {
+        #expect(Hit.minimum == 44)
+    }
+
+    @Test func reduceMotionDisablesAnimation() {
+        #expect(Motion.animation(reduceMotion: true) == nil)
+        #expect(Motion.animation(reduceMotion: false) != nil)
+    }
 }
 
-@Test func uiTextHasNoDotSeparator() {
-    let titles = [
-        TransportHealth.connected.title, TransportHealth.connecting.title,
-        TransportHealth.reconnecting.title, TransportHealth.offline.title,
-        DataFreshness.live.title, DataFreshness.cached(asOf: .now).title, DataFreshness.unavailable.title,
-    ]
-    #expect(titles.allSatisfy { !$0.contains(" · ") })
+struct PageColourTests {
+    private func rgba(_ color: UIColor) -> [CGFloat] {
+        var red = CGFloat(0)
+        var green = CGFloat(0)
+        var blue = CGFloat(0)
+        var alpha = CGFloat(0)
+        color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return [red, green, blue, alpha]
+    }
+
+    /// The page, the sheet background and the navigation bar are one colour: a sheet's elevated level
+    /// must not turn the page grey while its bar stays black.
+    @Test func pageIsTheSameInASheetAndOnAScreen() {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let screen = UITraitCollection(userInterfaceStyle: style)
+            let sheet = screen.modifyingTraits { $0.userInterfaceLevel = .elevated }
+            let page = UIColor(Palette.page)
+            #expect(rgba(page.resolvedColor(with: screen)) == rgba(page.resolvedColor(with: sheet)))
+        }
+    }
+
+    @Test func tileTonesAreDistinct() {
+        let colours = TileTone.allCases.map { rgba(UIColor($0.color)) }
+        #expect(
+            Set(colours.map { $0.map(\.description).joined(separator: ",") }).count == TileTone.allCases.count
+        )
+    }
 }

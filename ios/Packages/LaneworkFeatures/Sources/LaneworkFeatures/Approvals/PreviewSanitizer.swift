@@ -71,7 +71,10 @@ enum PreviewSanitizer {
         var current = ""
         for character in input {
             if character == " " || character == "\t" || character == "\n" || character == "\r\n" {
-                if !current.isEmpty { result.append(current); current = "" }
+                if !current.isEmpty {
+                    result.append(current)
+                    current = ""
+                }
                 result.append(String(character))
             } else {
                 current.append(character)

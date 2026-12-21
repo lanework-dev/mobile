@@ -103,7 +103,8 @@ struct LazyListWidthTests {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 568))
         window.rootViewController = UIHostingController(rootView: list)
         window.makeKeyAndVisible()
-        try? await Task.sleep(for: .milliseconds(600))
+        await until("a width was measured") { !box.widths.isEmpty }
+        await layOutUntilStable(window)
         #expect(!box.widths.isEmpty)
         #expect(box.widths.allSatisfy { $0 <= 320 - 32 - 32 + 0.5 }, "\(box.widths)")
     }

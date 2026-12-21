@@ -42,7 +42,7 @@ struct ApprovalTests {
         harness.connector.script(.socket(socket))
         await harness.client.start()
         await until("connected") { await harness.client.currentState == .connected(nameEndpoint) }
-        try? await Task.sleep(for: .milliseconds(30))
+        await quiesce()
         #expect(await socket.requests(method: "permission.answer").isEmpty)
         await harness.client.stop()
     }

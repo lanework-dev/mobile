@@ -1,3 +1,5 @@
+// swiftlint:disable opening_brace
+// swift-format wraps long signatures with the brace on its own line.
 import Foundation
 import LaneworkProtocol
 import LaneworkTransport
@@ -100,3 +102,100 @@ final class FakeApprovalsBackend: ApprovalsBackend, Sendable {
         try next.get()
     }
 }
+
+/// A whole desktop client for `AppModel`: the connection fake plus scripted sessions and approvals,
+/// and an Assistant that is not supported. Every call goes to the part that owns it.
+final class FakeDesktopClient: DesktopClient, Sendable {
+    let connection: FakeConnection
+    let sessionsBackend: FakeSessionsBackend
+    let approvalsBackend: FakeApprovalsBackend
+
+    private struct AssistantUnavailable: Error {}
+
+    /// `states()` is one method for the connection, sessions and approvals alike, and the fake
+    /// connection has a single stream: this fans it out so every consumer sees every state.
+    private let sinks = Mutex<(pump: Task<Void, Never>?, all: [AsyncStream<ConnectionState>.Continuation])>(
+        (nil, []))
+
+    init(
+        _ connection: FakeConnection = FakeConnection(),
+        sessions: FakeSessionsBackend = FakeSessionsBackend(),
+        approvals: FakeApprovalsBackend = FakeApprovalsBackend()
+    ) {
+        self.connection = connection
+        sessionsBackend = sessions
+        approvalsBackend = approvals
+    }
+
+    // DesktopConnection
+    func states() async -> AsyncStream<ConnectionState> {
+        let (stream, continuation) = AsyncStream.makeStream(of: ConnectionState.self)
+        let source = await connection.states()
+        sinks.withLock { held in
+            held.all.append(continuation)
+            guard held.pump == nil else { return }
+            held.pump = Task { [weak self] in
+                for await state in source { self?.sinks.withLock { $0.all.forEach { $0.yield(state) } } }
+            }
+        }
+        return stream
+    }
+    func notices() async -> AsyncStream<TransportNotice> { await connection.notices() }
+    func start() async { await connection.start() }
+    func stop() async { await connection.stop() }
+    func resume() async { await connection.resume() }
+    func appDidBecomeActive() async { await connection.appDidBecomeActive() }
+    func clearOutbox() async { await connection.clearOutbox() }
+    func supportsDeviceRevoke() async -> Bool { await connection.supportsDeviceRevoke() }
+    func revokeThisDevice() async throws { try await connection.revokeThisDevice() }
+
+    // SessionsBackend
+    func transcriptUpdates() async -> AsyncStream<TranscriptUpdate> {
+        await sessionsBackend.transcriptUpdates()
+    }
+    func projects() async throws -> [ProjectItem] { try await sessionsBackend.projects() }
+    func sessions(project: String, cursor: String?) async throws -> SessionsListResult {
+        try await sessionsBackend.sessions(project: project, cursor: cursor)
+    }
+    func subscribe(project: String, conversation: String, after: Int?) async throws
+        -> SubscribeReply
+    {
+        try await sessionsBackend.subscribe(project: project, conversation: conversation, after: after)
+    }
+    func unsubscribe(subscription: String) async {
+        await sessionsBackend.unsubscribe(subscription: subscription)
+    }
+    func send(_ params: SessionsSendParams) async throws -> SessionsSendResult {
+        try await sessionsBackend.send(params)
+    }
+    func stop(_ params: SessionsStopParams) async throws { try await sessionsBackend.stop(params) }
+    func enqueueSend(_ params: SessionsSendParams) async throws {
+        try await sessionsBackend.enqueueSend(params)
+    }
+    func queuedSends(conversation: String) async -> [QueuedSend] {
+        await sessionsBackend.queuedSends(conversation: conversation)
+    }
+    func earlier(project: String, conversation: String, before: String) async throws
+        -> SessionsEarlierResult
+    {
+        try await sessionsBackend.earlier(project: project, conversation: conversation, before: before)
+    }
+    func settledSends(conversation: String) async -> [SettledSend] {
+        await sessionsBackend.settledSends(conversation: conversation)
+    }
+    func forgetSettled(clientId: String) async {
+        await sessionsBackend.forgetSettled(clientId: clientId)
+    }
+
+    // ApprovalsBackend
+    func approvalEvents() async -> AsyncStream<ApprovalEvent> { await approvalsBackend.approvalEvents() }
+    func pendingApprovals() async throws -> [PermissionCardView] {
+        try await approvalsBackend.pendingApprovals()
+    }
+    func answer(_ params: PermissionAnswerRequest) async throws { try await approvalsBackend.answer(params) }
+
+    // AssistantBackend
+    func supportsAssistant() async -> Bool { false }
+    func assistantOpen(project: String) async throws -> AssistantOpenResult { throw AssistantUnavailable() }
+}
+// swiftlint:enable opening_brace

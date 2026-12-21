@@ -79,7 +79,7 @@ struct LaunchSignerTests {
         // No retry storm: time passing and the app coming to the foreground ask for nothing.
         harness.clock.advance(by: .seconds(3600))
         await harness.client.appDidBecomeActive()
-        try? await Task.sleep(for: .milliseconds(50))
+        await quiesce()
         #expect(prompts.prompts == 1)
         #expect(harness.connector.attempts.isEmpty)
 

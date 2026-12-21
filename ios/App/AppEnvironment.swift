@@ -36,34 +36,36 @@ enum AppEnvironment {
             try keys.removeAll()
         }
         let store = makeStore()
-        let handoff = AuthorizationHandoff()
-        // One Face ID check, shared by every desktop's client, so switching asks nothing. It lasts
-        // until the app goes to the background. A check the app lock just passed is reused.
+        // The device key signs without Face ID, so connecting never prompts. It is loaded once and
+        // shared by every desktop's client.
         let launchKey = LaunchKey {
-            guard
-                let key = try await keys.authorizedKey(
-                    reason: "Connect to your Mac", context: handoff.take()?.context)
-            else { throw PairingError.keyUnavailable }
+            guard let key = try await keys.existingKey() else { throw PairingError.keyUnavailable }
             return key
         }
-        // Allow once lets a tool run on the Mac: it asks again right before it is signed.
+        // Allow once lets a tool run on the Mac and Unpair removes this phone from it: the app asks
+        // Face ID itself, every time, right before the command is signed.
         let stepUp = LaunchSigner.StepUp(
-            willPrompt: { keys.storedProtection() == .secureEnclave },
-            authorize: {
-                guard let key = try await keys.authorizedKey(reason: "Allow this tool call on your Mac")
-                else { throw PairingError.keyUnavailable }
-                return key
+            willPrompt: { DeviceOwnerCheck.canPrompt() },
+            confirm: { purpose in
+                let reason =
+                    purpose == .unpair
+                    ? "Unpair this iPhone from your Mac" : "Allow this tool call on your Mac"
+                guard await DeviceOwnerCheck.confirm(reason: reason) else {
+                    throw LAError(.userCancel)
+                }
             })
         let settings = AppLockSettings()
         let lock = AppLock(
             isRequired: { settings.requireFaceID },
-            authenticate: { await DeviceOwnerCheck.unlock(handoff: handoff) })
+            authenticate: { await DeviceOwnerCheck.unlock() })
         let pairing = PairingModel(
-            keyStore: keys, pinned: pinned, deviceName: UIDevice.current.name)
+            keyStore: keys, pinned: pinned, deviceName: UIDevice.current.name,
+            securityNotice: SecurityUpdateNotice())
         let model = AppModel(
             pairing: pairing, pinned: pinned, wiper: store, freshness: StoreFreshness(store: store),
             cache: store,
             selection: UserDefaultsDesktopSelection(),
+            legacyKey: (keys, { keys.hasLegacyKey() }),
             makeConnection: { desktop in
                 liveClient(
                     for: desktop, store: store,
@@ -72,7 +74,6 @@ enum AppEnvironment {
         return AppServices(
             model: model, lock: lock,
             endAuthorization: {
-                handoff.clear()
                 await launchKey.forget()
             })
     }
@@ -113,23 +114,30 @@ enum AppEnvironment {
     }
 }
 
-/// The check the app lock shows. A passed check is handed to the next key load, so connecting
-/// right after unlocking does not ask again.
+/// The app's own Face ID (or passcode) checks: the app lock and the one before Allow once. The
+/// device key itself asks for nothing.
 enum DeviceOwnerCheck {
-    static func unlock(handoff: AuthorizationHandoff) async -> Bool {
+    /// Whether the phone can ask (it has a passcode). Without one there is nothing to ask with.
+    static func canPrompt() -> Bool {
+        LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
+
+    /// A new check every call: true when the person passed it.
+    static func confirm(reason: String) async -> Bool {
         let context = LAContext()
-        var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            // No passcode on this phone: there is nothing to unlock with (and no enclave key either).
-            return (error as? LAError)?.code == .passcodeNotSet
-        }
         do {
-            _ = try await context.evaluatePolicy(
-                .deviceOwnerAuthentication, localizedReason: "Unlock Lanework")
-            handoff.put(AuthorizationContext(context))
-            return true
+            return try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
         } catch {
             return false
         }
+    }
+
+    static func unlock() async -> Bool {
+        var error: NSError?
+        guard LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            // No passcode on this phone: there is nothing to unlock with.
+            return (error as? LAError)?.code == .passcodeNotSet
+        }
+        return await confirm(reason: "Unlock Lanework")
     }
 }

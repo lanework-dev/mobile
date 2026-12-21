@@ -5,19 +5,42 @@ import SwiftUI
 /// The desktop switcher: a plain system list pushed onto a navigation stack, never a sheet.
 /// A row per paired desktop with a tick on the selected one, an "Add Desktop" section, and the
 /// standard Edit mode to remove (rename by the pencil, the context menu or swipe).
-/// Pushed from the Sessions header and from Settings.
+/// Shown inside the Settings sheet, pushed on its stack.
 public struct DesktopsScreen: View {
     private let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(ShellModel.self) private var shell: ShellModel?
     @State private var renaming: PinnedDesktop?
     @State private var newName = ""
     @State private var removing: PinnedDesktop?
+    @State private var isSwitching = false
 
     public init(model: AppModel) {
         self.model = model
     }
 
     public var body: some View {
+        // The list is always content: its "Add desktop" row is what an empty list would offer.
+        // No `link:` here: the connection state already sits on the Current desktop screen, so the
+        // strip ("Connecting", "Showing saved data") would only repeat it above this list.
+        StatefulScreen(
+            phase: .content,
+            empty: EmptyContent(
+                systemImage: "desktopcomputer", title: "No desktops",
+                message: "Pair a desktop to get started.")
+        ) {
+            list
+        }
+        .navigationTitle("Desktops")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { EditButton().disabled(model.desktops.isEmpty) }
+        }
+        .task { await model.refreshDesktopDetails() }
+        .modifier(DesktopDialogs(model: model, renaming: $renaming, newName: $newName, removing: $removing))
+    }
+
+    private var list: some View {
         List {
             Section {
                 ForEach(model.desktops, id: \.desktopId) { desktop in
@@ -39,8 +62,12 @@ public struct DesktopsScreen: View {
                 .onDelete { offsets in removing = offsets.first.map { model.desktops[$0] } }
             }
             Section {
-                Button("Add Desktop", systemImage: "plus") { model.beginAddingDesktop() }
-                    .accessibilityIdentifier("desktops.add")
+                Button("Add desktop", systemImage: "plus") {
+                    model.beginAddingDesktop()
+                    // Pairing is a root route: from the Settings sheet, close it first.
+                    if let shell { shell.leaveSettings(for: .addDesktop) }
+                }
+                .accessibilityIdentifier("desktops.add")
             } footer: {
                 if model.unpairFailed {
                     Text("Could not remove everything. Try again.").foregroundStyle(Tone.critical.color)
@@ -48,23 +75,6 @@ public struct DesktopsScreen: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Desktops")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { EditButton().disabled(model.desktops.isEmpty) }
-        }
-        .task { await model.refreshDesktopDetails() }
-        .navigationDestination(
-            isPresented: Binding(
-                get: { model.isAddingDesktop }, set: { if !$0 { model.cancelAddingDesktop() } })
-        ) {
-            PairingView(model: model.pairing, embedded: true)
-        }
-        .modifier(DesktopDialogs(model: model, renaming: $renaming, newName: $newName, removing: $removing))
-        .onChange(of: model.isAddingDesktop) { wasAdding, isAdding in
-            // A finished pairing selects the new desktop and pops the pairing screens: leave this one too.
-            if wasAdding, !isAdding, case .paired = model.pairing.phase { dismiss() }
-        }
     }
 
     private func subtitle(for desktop: PinnedDesktop) -> String {
@@ -74,8 +84,12 @@ public struct DesktopsScreen: View {
     }
 
     private func select(_ desktop: PinnedDesktop) {
+        // One switch at a time: a second tap while the first connects would only queue behind it.
+        guard !isSwitching else { return }
+        isSwitching = true
         Task {
             await model.select(desktop)
+            isSwitching = false
             dismiss()
         }
     }
@@ -144,12 +158,12 @@ private struct DesktopRow: View {
             Button(action: isEditing ? onRename : onSelect) {
                 HStack(spacing: Space.m) {
                     Image(systemName: "desktopcomputer")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.secondaryText)
                         .frame(minWidth: Space.l)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(desktop.name).foregroundStyle(.primary)
-                        Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text(desktop.name).font(LaneworkFont.body).foregroundStyle(.primary)
+                        Text(subtitle).font(LaneworkFont.subheadline).foregroundStyle(Palette.secondaryText)
                     }
                     Spacer(minLength: Space.s)
                     if isEditing {
@@ -160,6 +174,7 @@ private struct DesktopRow: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .frame(minHeight: Hit.minimum)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

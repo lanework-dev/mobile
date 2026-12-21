@@ -130,6 +130,9 @@ final class FakeSessionsBackend: SessionsBackend, Sendable {
         var unsubscribed: [String] = []
         var sendGate: AsyncStream<Void>.Continuation?
         var sendGateStream: AsyncStream<Void>?
+        var subscribesHeld = false
+        var heldSubscribes: [CheckedContinuation<Void, Never>] = []
+        var statesRequested = 0
     }
 
     private let state = Mutex(State())
@@ -169,6 +172,26 @@ final class FakeSessionsBackend: SessionsBackend, Sendable {
     }
     func releaseSends() { state.withLock { $0.sendGate?.yield() } }
 
+    /// Makes every `subscribe` from now on wait, after it is counted and its reply is picked, until the
+    /// test releases it. Replies are picked in call order, whatever order they are released in.
+    func holdSubscribes() { state.withLock { $0.subscribesHeld = true } }
+    /// How many subscribes are waiting to be released.
+    var heldSubscribeCount: Int { state.withLock { $0.heldSubscribes.count } }
+    /// Releases one waiting subscribe: `index` 0 is the oldest still waiting.
+    func releaseSubscribe(at index: Int = 0) {
+        let held = state.withLock { $0.heldSubscribes.isEmpty ? nil : $0.heldSubscribes.remove(at: index) }
+        held?.resume()
+    }
+    /// Stops holding, and releases all that wait.
+    func releaseAllSubscribes() {
+        let held = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.subscribesHeld = false
+            defer { state.heldSubscribes = [] }
+            return state.heldSubscribes
+        }
+        for continuation in held { continuation.resume() }
+    }
+
     func emit(_ value: ConnectionState) { stateStream.continuation.yield(value) }
     func emit(_ value: TransportNotice) { noticeStream.continuation.yield(value) }
     func emit(_ update: TranscriptUpdate) { updateStream.continuation.yield(update) }
@@ -182,7 +205,14 @@ final class FakeSessionsBackend: SessionsBackend, Sendable {
     var earlierCalls: [SessionsEarlierParams] { state.withLock { $0.earlierCalls } }
     var forgotten: [String] { state.withLock { $0.forgotten } }
 
-    func states() async -> AsyncStream<ConnectionState> { stateStream.stream }
+    /// How many times the connection states were asked for. `TranscriptModel.run` asks last, after it
+    /// has read the cache, the draft and the queue, so a test can wait for that to know the screen is open.
+    var statesRequested: Int { state.withLock { $0.statesRequested } }
+
+    func states() async -> AsyncStream<ConnectionState> {
+        state.withLock { $0.statesRequested += 1 }
+        return stateStream.stream
+    }
     func notices() async -> AsyncStream<TransportNotice> { noticeStream.stream }
     func transcriptUpdates() async -> AsyncStream<TranscriptUpdate> { updateStream.stream }
 
@@ -210,6 +240,11 @@ final class FakeSessionsBackend: SessionsBackend, Sendable {
             state.subscribeCalls.append(SubscribeCall(conversation: conversation, after: after))
             return state.subscribeResults.isEmpty
                 ? .success(snapshotResult(seq: 0)) : state.subscribeResults.removeFirst()
+        }
+        if state.withLock({ $0.subscribesHeld }) {
+            await withCheckedContinuation { continuation in
+                state.withLock { $0.heldSubscribes.append(continuation) }
+            }
         }
         return try next.get()
     }
@@ -272,108 +307,4 @@ final class FakeSessionsBackend: SessionsBackend, Sendable {
     }
 }
 
-/// An in-memory cache with the same read-back rules as the Store.
-final class FakeSessionsCache: SessionsCaching, Sendable {
-    private struct State {
-        var sessions: [SessionItem] = []
-        var sessionsConfirmed: Date?
-        var projects: [ProjectItem] = []
-        var assistant: [String: CachedAssistantConversation] = [:]
-        var transcripts: [String: CachedTranscript] = [:]
-        var drafts: [String: String] = [:]
-        var appended: [AppliedEvent] = []
-        var snapshots = 0
-    }
-
-    private let state = Mutex(State())
-
-    func seed(sessions: [SessionItem], confirmed: Date?) {
-        state.withLock {
-            $0.sessions = sessions
-            $0.sessionsConfirmed = confirmed
-        }
-    }
-    func seed(transcript: CachedTranscript, conversation: String) {
-        state.withLock { $0.transcripts[conversation] = transcript }
-    }
-    func seed(draft: String, conversation: String) { state.withLock { $0.drafts[conversation] = draft } }
-
-    var savedSessions: [SessionItem] { state.withLock { $0.sessions } }
-    var appended: [AppliedEvent] { state.withLock { $0.appended } }
-    var snapshots: Int { state.withLock { $0.snapshots } }
-    func savedDraft(_ conversation: String) -> String? { state.withLock { $0.drafts[conversation] } }
-
-    func replaceSessions(desktopId: String, _ items: [SessionItem], at date: Date) async throws {
-        state.withLock {
-            $0.sessions = items
-            $0.sessionsConfirmed = date
-        }
-    }
-    func sessions(desktopId: String) async throws -> [SessionItem] { state.withLock { $0.sessions } }
-    func replaceProjects(desktopId: String, _ items: [ProjectItem], at date: Date) async throws {
-        state.withLock { $0.projects = items }
-    }
-    func projects(desktopId: String) async throws -> [ProjectItem] { state.withLock { $0.projects } }
-    func seed(projects: [ProjectItem]) { state.withLock { $0.projects = projects } }
-    var savedProjects: [ProjectItem] { state.withLock { $0.projects } }
-    func saveAssistantConversation(
-        desktopId: String, project: String, conversation: String, at date: Date
-    ) async throws {
-        state.withLock {
-            $0.assistant[desktopId] = CachedAssistantConversation(
-                project: project, conversation: conversation)
-        }
-    }
-    func assistantConversation(desktopId: String) async throws -> CachedAssistantConversation? {
-        state.withLock { $0.assistant[desktopId] }
-    }
-    func clearAssistantConversation(desktopId: String, at date: Date) async throws {
-        state.withLock { $0.assistant[desktopId] = nil }
-    }
-    func seed(assistant: CachedAssistantConversation, desktopId: String) {
-        state.withLock { $0.assistant[desktopId] = assistant }
-    }
-    func sessionsConfirmed(desktopId: String) async -> Date? { state.withLock { $0.sessionsConfirmed } }
-
-    func storeSnapshot(desktopId: String, conversation: String, snapshot: WireSnapshot, at date: Date)
-        async throws
-    {
-        state.withLock {
-            $0.snapshots += 1
-            $0.transcripts[conversation] = CachedTranscript(
-                state: TranscriptState(snapshot: snapshot), confirmedAt: date)
-        }
-    }
-
-    func appendEvents(
-        desktopId: String, conversation: String, epoch: String, events: [AppliedEvent], at date: Date
-    ) async throws {
-        state.withLock {
-            $0.appended += events
-            var cached = $0.transcripts[conversation] ?? CachedTranscript()
-            for event in events {
-                cached.state.apply(event: event.event)
-                cached.state.advance(to: event.seq)
-            }
-            cached.confirmedAt = date
-            $0.transcripts[conversation] = cached
-        }
-    }
-
-    func transcript(desktopId: String, conversation: String) async throws -> CachedTranscript {
-        state.withLock { $0.transcripts[conversation] ?? CachedTranscript() }
-    }
-
-    func confirm(desktopId: String, conversation: String, at date: Date) async throws {
-        state.withLock { $0.transcripts[conversation]?.confirmedAt = date }
-    }
-
-    func saveDraft(desktopId: String, conversation: String, text: String, at date: Date) async throws {
-        state.withLock { $0.drafts[conversation] = text.isEmpty ? nil : text }
-    }
-
-    func draft(desktopId: String, conversation: String) async throws -> String? {
-        state.withLock { $0.drafts[conversation] }
-    }
-}
 // swiftlint:enable opening_brace

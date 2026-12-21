@@ -25,11 +25,10 @@ public protocol ApprovalsBackend: Sendable {
 
 extension LaneworkClient: ApprovalsBackend {
     public func approvalEvents() async -> AsyncStream<ApprovalEvent> {
-        let envelopes = envelopes()
+        let events = events()
         let (stream, continuation) = AsyncStream.makeStream(of: ApprovalEvent.self)
         let pump = Task {
-            for await envelope in envelopes {
-                guard case .event(let frame) = envelope, let event = try? MobileEvent(frame) else { continue }
+            for await event in events {
                 switch event {
                 case .permission(let added): continuation.yield(.asked(added.card))
                 case .permissionDone(let done): continuation.yield(.done(requestId: done.requestId))

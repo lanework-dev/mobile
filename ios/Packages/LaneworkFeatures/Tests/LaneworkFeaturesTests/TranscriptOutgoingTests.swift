@@ -68,7 +68,7 @@ struct TranscriptOutgoingTests {
         rig.backend.script(send: [.failure(TransportError.notConnected)])
         let running = rig.start(connected: false)
         // The saved draft is read once when the screen opens; let that finish before typing.
-        try? await Task.sleep(for: .milliseconds(100))
+        await until("screen open") { rig.backend.statesRequested > 0 }
         rig.model.draft = "Do it later"
         await rig.model.send()
         #expect(rig.backend.sendCalls.count == 1)
@@ -95,7 +95,7 @@ struct TranscriptOutgoingTests {
         let rig = TranscriptRig()
         rig.backend.script(send: [.failure(TransportError.notConnected)])
         let running = rig.start(connected: false)
-        try? await Task.sleep(for: .milliseconds(100))
+        await until("screen open") { rig.backend.statesRequested > 0 }
         rig.model.draft = "Hold me"
         await rig.model.send()
         #expect(rig.model.outgoing.map(\.phase) == [.queued])
@@ -111,7 +111,7 @@ struct TranscriptOutgoingTests {
         let rig = TranscriptRig()
         rig.backend.script(send: [.failure(TransportError.notConnected)])
         let running = rig.start(connected: false)
-        try? await Task.sleep(for: .milliseconds(100))
+        await until("screen open") { rig.backend.statesRequested > 0 }
         rig.model.draft = "Plain"
         await rig.model.send()
         let clientId = rig.backend.enqueued[0].clientId

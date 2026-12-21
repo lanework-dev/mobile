@@ -296,7 +296,7 @@ struct Harness {
     func advanceOnceSleeping(by duration: Duration) async {
         await until("a sleeper on the clock") { clock.sleeperCount >= 1 }
         // A request timer that was just cancelled can still be counted; let it leave.
-        try? await Task.sleep(for: .milliseconds(30))
+        await quiesce()
         clock.advance(by: duration)
     }
 
@@ -324,14 +324,22 @@ struct Harness {
     }
 }
 
-/// Polls until `condition` holds; records an issue after about three seconds.
+/// Lets every task that is ready run, without wall-clock time: for "nothing more happens" checks,
+/// after the work that could have made it happen is already done. A fixed number of scheduler turns,
+/// so it never makes a test slower or flakier on a busy machine.
+func quiesce() async {
+    for _ in 0..<200 { await Task.yield() }
+}
+
+/// Polls until `condition` holds, one scheduler turn at a time (no wall-clock sleep); records an
+/// issue after a bounded number of turns.
 func until(
     _ description: String = "condition", sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @Sendable () async -> Bool
 ) async {
-    for _ in 0..<3000 {
+    for _ in 0..<200_000 {
         if await condition() { return }
-        try? await Task.sleep(for: .milliseconds(1))
+        await Task.yield()
     }
     Issue.record("Timed out waiting for \(description)", sourceLocation: sourceLocation)
 }

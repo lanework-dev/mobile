@@ -3,35 +3,37 @@ import LaneworkPairing
 import LaneworkProtocol
 import LocalAuthentication
 
-/// Signs ticket proofs with a key that was authorised once and kept until the app goes to the
-/// background.
+/// What a step-up check is for, so the prompt can say so.
+public enum StepUpReason: Sendable { case allowOnce, unpair }
+
+/// Signs ticket proofs and command proofs with the device key, which needs no Face ID: connecting
+/// never prompts.
 ///
-/// The Secure Enclave key asks for Face ID, Touch ID or the passcode on every signature unless
-/// it is bound to an authenticated `LAContext`. `provider` returns such a key (the app builds
-/// it from one `LAContext`); this actor asks it once and keeps the answer, so retries, backoff
-/// attempts and endpoint fallbacks never prompt again. A cancelled prompt throws
-/// ``TransportError/authenticationCancelled`` and caches nothing, so the next call asks again
-/// (that is what ``LaneworkClient/resume()`` does). ``forget()`` drops the key and invalidates
-/// its authorisation; the app calls it when the scene goes to the background.
+/// `provider` returns the key (once; this actor keeps it so retries, backoff attempts and endpoint
+/// fallbacks do not reload it). A failed load throws, and nothing is kept, so the next call tries
+/// again. ``forget()`` drops the kept key; the app calls it when the scene goes to the background.
 ///
-/// It also signs command proofs (``commandProof(method:clientId:params:)``) with the same key, so a
-/// send, stop, deny, question answer or revoke asks for nothing more. The one exception is
-/// `permission.answer` with `allow_once` and no answers (it lets a tool run on the Mac): with a
-/// ``StepUp`` it is signed with a key from a fresh check made just before the signature, and that
-/// authorisation is invalidated right after.
+/// Two commands ask the person: `permission.answer` with `allow_once` and no answers (it lets a tool
+/// run on the Mac) and `device.revoke` (Unpair). With a ``StepUp`` the app's own Face ID (or passcode)
+/// check runs right before the proof is signed, every time, and a refused check signs and sends nothing.
 public actor LaunchSigner {
     public typealias Provider = @Sendable () async throws -> any DeviceSigningKey
 
-    /// A fresh authorisation for one signature.
+    /// The app's own check before a sensitive command is signed.
     public struct StepUp: Sendable {
-        /// Whether ``authorize`` shows a prompt (false for a software key, which has nothing to ask).
-        public let willPrompt: @Sendable () -> Bool
-        /// Returns a key bound to a check made now. Never a cached one.
-        public let authorize: Provider
 
-        public init(willPrompt: @escaping @Sendable () -> Bool, authorize: @escaping Provider) {
+        /// Whether ``confirm`` shows a prompt (false when the phone has nothing to ask with).
+        public let willPrompt: @Sendable () -> Bool
+        /// Asks the person (Face ID, Touch ID or the passcode) and returns when they passed. Throws
+        /// when they did not (an `LAError` for a cancel). Never cached: it runs for each command.
+        public let confirm: @Sendable (StepUpReason) async throws -> Void
+
+        public init(
+            willPrompt: @escaping @Sendable () -> Bool,
+            confirm: @escaping @Sendable (StepUpReason) async throws -> Void
+        ) {
             self.willPrompt = willPrompt
-            self.authorize = authorize
+            self.confirm = confirm
         }
     }
 
@@ -49,7 +51,7 @@ public actor LaunchSigner {
         self.provider = provider
     }
 
-    /// Whether Allow once asks for Face ID (or the passcode) right before it is signed.
+    /// Whether Allow once and Unpair ask for Face ID (or the passcode) right before they are signed.
     public nonisolated var stepsUpAllowOnce: Bool { stepUp?.willPrompt() ?? false }
 
     /// The `Authorization` header value for `POST /v1/ticket`.
@@ -58,20 +60,20 @@ public actor LaunchSigner {
         do {
             return try await TicketProofBuilder(key: key, deviceId: deviceId).ticketAuthorization()
         } catch PairingError.signingFailed where key.protection == .secureEnclave {
-            // An enclave key that cannot sign was most likely refused by the user. Ask again next time.
-            drop(key)
+            // An enclave key that cannot sign (the phone was locked): load it again next time.
+            self.key = nil
             throw TransportError.authenticationCancelled
         }
     }
 
     /// The `proof` member of a mutating command's frame (contracts `CommandProof`). Signed at
-    /// send time with the key already authorised: no extra prompt, except for Allow once with a
-    /// ``StepUp`` (see the type's notes). A refused signature throws
+    /// send time: no prompt, except for Allow once and Unpair with a ``StepUp`` (see the type's
+    /// notes). A refused check or a signature that fails throws
     /// ``TransportError/authenticationCancelled``.
     public func commandProof(
         method: MobileMethod, clientId: String, params: JSONValue
     ) async throws -> String {
-        if let stepUp, Self.isAllowOnce(method: method, params: params) {
+        if let stepUp, Self.requiresStepUp(method: method, params: params) {
             return try await steppedUpProof(stepUp, method: method, clientId: clientId, params: params)
         }
         let key = try await authorizedKey()
@@ -79,17 +81,21 @@ public actor LaunchSigner {
             return try await CommandProofBuilder(key: key, deviceId: deviceId)
                 .jws(method: method.wire, clientId: clientId, params: params)
         } catch PairingError.signingFailed where key.protection == .secureEnclave {
-            drop(key)
+            self.key = nil
             throw TransportError.authenticationCancelled
         }
     }
 
-    /// Forgets the authorised key and invalidates its authorisation, so the next call prompts again.
+    /// Forgets the kept key, so the next call loads it again.
     public func forget() {
-        key?.invalidateAuthorization()
         key = nil
         loading = nil
         generation += 1
+    }
+
+    /// The commands that ask the person before they are signed: Allow once and `device.revoke`.
+    static func requiresStepUp(method: MobileMethod, params: JSONValue) -> Bool {
+        method == .deviceRevoke || isAllowOnce(method: method, params: params)
     }
 
     /// `permission.answer` that allows a tool call. A question answer (it carries `answers`) and a
@@ -108,25 +114,19 @@ public actor LaunchSigner {
     private func steppedUpProof(
         _ stepUp: StepUp, method: MobileMethod, clientId: String, params: JSONValue
     ) async throws -> String {
-        let fresh: any DeviceSigningKey
         do {
-            fresh = try await stepUp.authorize()
+            try await stepUp.confirm(method == .deviceRevoke ? .unpair : .allowOnce)
         } catch {
             throw Self.mapped(error)
         }
-        // The check covers this one signature only.
-        defer { fresh.invalidateAuthorization() }
+        let key = try await authorizedKey()
         do {
-            return try await CommandProofBuilder(key: fresh, deviceId: deviceId)
+            return try await CommandProofBuilder(key: key, deviceId: deviceId)
                 .jws(method: method.wire, clientId: clientId, params: params)
-        } catch PairingError.signingFailed where fresh.protection == .secureEnclave {
+        } catch PairingError.signingFailed where key.protection == .secureEnclave {
+            self.key = nil
             throw TransportError.authenticationCancelled
         }
-    }
-
-    private func drop(_ failed: any DeviceSigningKey) {
-        failed.invalidateAuthorization()
-        key = nil
     }
 
     private func authorizedKey() async throws -> any DeviceSigningKey {

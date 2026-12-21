@@ -3,7 +3,7 @@ import LaneworkFeatures
 import LaneworkPairing
 import SwiftUI
 
-/// Composition root: the pairing screen until a desktop is paired, then the tabs. The app lock and
+/// Composition root: the pairing screen until a desktop is paired, then the shell. The app lock and
 /// the privacy cover sit on top of both.
 struct ContentView: View {
     @State private var services = AppEnvironment.make()

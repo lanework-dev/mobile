@@ -1,11 +1,12 @@
 import XCTest
 
-/// The smoke set: pair with the SAS screen, see the session list, open a transcript. The app is
+/// The smoke set: pair with the SAS screen and land on the Assistant home. The app is
 /// the Dev build launched with `-lanework-ui-test` (in-memory stores, see
 /// `App/UITestEnvironment.swift`); the desktop is ``MockDesktop`` in this process.
 ///
 /// The screens are found by their visible text and by the `pairing.*` identifiers, so these
-/// tests do not depend on the Sessions and transcript views' internals.
+/// tests do not depend on the Assistant and transcript views' internals. The mock desktop does not
+/// simulate `assistant.open`, so the chat itself is covered by the package tests.
 @MainActor
 final class SmokeTests: XCTestCase {
     private var mock: MockDesktop!
@@ -34,22 +35,15 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(shown.label.replacingOccurrences(of: ",", with: ""), expected)
 
         mock.allowPairing()
-        XCTAssertTrue(app.tabBars.buttons["Sessions"].waitForExistence(timeout: 20), "no tabs after Allow")
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 20), "no Assistant home after Allow")
     }
 
-    func testSessionListShowsTheDesktopsSessions() throws {
+    /// The mock names no `assistant` capability, so Home shows its "not available" state: the
+    /// Assistant screen is what a paired phone opens on, with no Sessions list in between.
+    func testPairedPhoneOpensOnTheAssistantHome() throws {
         try pairAndAllow()
-        XCTAssertTrue(app.staticTexts["Fix the failing specs"].waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["Review the pairing screen"].exists)
-    }
-
-    func testOpeningASessionShowsItsTranscript() throws {
-        try pairAndAllow()
-        let row = app.staticTexts["Fix the failing specs"]
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
-        row.tap()
-        // The user turn is plain text, so it is found whatever the assistant text renders as.
-        XCTAssertTrue(app.staticTexts["Run the tests and fix what fails."].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 30), "no Assistant home after Allow")
+        XCTAssertTrue(app.staticTexts["Assistant is not available"].waitForExistence(timeout: 30))
     }
 
     // MARK: Steps
@@ -71,7 +65,6 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["pairing.sas"].waitForExistence(timeout: 20))
         XCTAssertNotNil(eventually { self.mock.shownSAS })
         mock.allowPairing()
-        XCTAssertTrue(app.tabBars.buttons["Sessions"].waitForExistence(timeout: 20))
     }
 
     /// Polls `read` while the run loop runs, until it returns a value or the time is up.

@@ -5,7 +5,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @Suite("Handoff tags, list preview and streaming rules")
-struct HandoffAndListTests {
+struct HandoffAndPreviewTests {
     private func turn(_ id: String, _ text: String, tools: [(String, String)]) -> TurnView {
         decoded(TurnView.self, turnJSON(id, "assistant", text, tools: tools))
     }
@@ -81,7 +81,7 @@ struct HandoffAndListTests {
         #expect(SessionPreview.text("<a><b>") == "Message")
     }
 
-    // MARK: Row details
+    // MARK: Details
 
     @Test func agentsGetDistinctLetters() {
         let agents = ["claude", "codex", "opencode", "antigravity", "other"]
@@ -90,18 +90,10 @@ struct HandoffAndListTests {
         #expect(AgentStyle(agent: "pi").name == "Pi")
     }
 
-    @Test func timeReadsLikeMessages() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
-        let locale = Locale(identifier: "en_US_POSIX")
-        let now = SessionTime.date(from: "2026-12-17T15:00:00Z") ?? .now
-        func text(_ iso: String) -> String {
-            SessionTime.text(iso: iso, now: now, calendar: calendar, locale: locale)
-        }
-        #expect(!text("2026-12-17T09:30:00Z").isEmpty)
-        #expect(text("2026-12-16T23:00:00.123Z") == "Yesterday")
-        #expect(text("2026-12-14T10:00:00Z") == "Monday")
-        #expect(text("nonsense").isEmpty)
+    @Test func managedAndTerminalRowsAreReadOnly() {
+        #expect(row(session("a", managed: true)).isReadOnly)
+        #expect(row(session("b", status: "terminal")).isReadOnly)
+        #expect(!row(session("c", status: "working")).isReadOnly)
     }
 
     // MARK: Streaming and scrolling
@@ -147,6 +139,20 @@ struct ChatScrollTests {
     @Test func theListRestsAtTheBottomLeftNeverCentred() {
         #expect(ChatScroll.anchor.x == 0)
         #expect(ChatScroll.anchor.y == 1)
+    }
+
+    @Test func aNewTurnPullsTheListDownOnlyForAReaderAtTheNewest() {
+        #expect(ChatScroll.followsNewTurn(nearBottom: true))
+        #expect(!ChatScroll.followsNewTurn(nearBottom: false))
+    }
+
+    @Test func theScrollTargetIsNeverTheIdOfARow() {
+        let turns = [
+            decoded(TurnView.self, turnJSON("a", "user", "hello")),
+            decoded(TurnView.self, turnJSON("b", "assistant", "world")),
+        ]
+        let ids = ChatLayout.rows(turns: turns, outgoing: []).map(\.id)
+        #expect(!ids.contains(ChatScroll.bottomID))
     }
 }
 

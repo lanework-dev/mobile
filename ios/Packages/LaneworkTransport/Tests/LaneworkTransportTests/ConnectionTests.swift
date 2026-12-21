@@ -49,7 +49,7 @@ struct ConnectingTests {
         await until("stopped") { await harness.client.currentState == .stopped(.pinMismatch) }
 
         harness.clock.advance(by: .seconds(3600))
-        try? await Task.sleep(for: .milliseconds(50))
+        await quiesce()
         #expect(harness.connector.attempts.count == 1)
         #expect(await harness.client.currentState == .stopped(.pinMismatch))
     }
@@ -145,7 +145,7 @@ struct ReconnectTests {
         await until("stopped") { await harness.client.currentState == .stopped(.revokedOrDisabled) }
 
         harness.clock.advance(by: .seconds(3600))
-        try? await Task.sleep(for: .milliseconds(50))
+        await quiesce()
         #expect(harness.connector.attempts.count == 1)
     }
 
@@ -168,7 +168,7 @@ struct ReconnectTests {
 
         harness.clock.advance(by: .seconds(3600))
         await harness.client.appDidBecomeActive()
-        try? await Task.sleep(for: .milliseconds(50))
+        await quiesce()
         #expect(harness.connector.attempts.count == 1)
     }
 
@@ -215,16 +215,74 @@ struct ReconnectTests {
         await harness.client.stop()
     }
 
-    @Test func eventsReachTheEnvelopeStreamAndResponsesDoNot() async {
+    @Test func eventsReachTheEventStreamTypedAndResponsesDoNot() async {
         let (harness, socket) = await connected()
-        let envelopes = await harness.client.envelopes()
+        let events = await harness.client.events()
         await socket.serverEvent("needs", data: .object(["count": .int(3)]))
-        var iterator = envelopes.makeAsyncIterator()
-        guard case .event(let frame)? = await iterator.next() else {
-            Issue.record("expected an event")
+        var iterator = events.makeAsyncIterator()
+        guard case .needs(let needs)? = await iterator.next() else {
+            Issue.record("expected a needs event")
             return
         }
-        #expect(frame.event == "needs")
+        #expect(needs.count == 3)
+        await harness.client.stop()
+    }
+}
+
+// MARK: - Streams end on stop
+
+@Suite("Streams end on stop")
+struct StreamFinishTests {
+    @Test func stopEndsEveryStream() async {
+        let harness = Harness()
+        harness.connector.script(.socket(FakeSocket()))
+        let states = await harness.client.states()
+        let events = await harness.client.events()
+        let notices = await harness.client.notices()
+        await harness.client.start()
+        await until("connected") { await harness.client.currentState == .connected(nameEndpoint) }
+
+        await harness.client.stop()
+
+        for await _ in states {}
+        for await _ in events {}
+        for await _ in notices {}
+    }
+
+    @Test func resumeKeepsTheStreamsOpen() async {
+        let harness = Harness()
+        harness.connector.script(.socket(FakeSocket()), .socket(FakeSocket()))
+        let states = await harness.client.states()
+        await harness.client.start()
+        await until("connected") { await harness.client.currentState == .connected(nameEndpoint) }
+
+        await harness.client.resume()
+        await until("connected again") { await harness.client.currentState == .connected(nameEndpoint) }
+
+        var iterator = states.makeAsyncIterator()
+        var last: ConnectionState?
+        while let next = await iterator.next() {
+            last = next
+            if next == .connected(nameEndpoint), harness.connector.attempts.count == 2 { break }
+        }
+        #expect(last == .connected(nameEndpoint))
+        await harness.client.stop()
+    }
+
+    @Test func aStreamMadeAfterStopStillWorksOnRestart() async {
+        let harness = Harness()
+        harness.connector.script(.socket(FakeSocket()), .socket(FakeSocket()))
+        await harness.client.start()
+        await until("connected") { await harness.client.currentState == .connected(nameEndpoint) }
+        await harness.client.stop()
+
+        let states = await harness.client.states()
+        await harness.client.start()
+        var iterator = states.makeAsyncIterator()
+        while let next = await iterator.next() {
+            if next == .connected(nameEndpoint) { break }
+        }
+        #expect(await harness.client.currentState == .connected(nameEndpoint))
         await harness.client.stop()
     }
 }

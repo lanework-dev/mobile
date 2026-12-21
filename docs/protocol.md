@@ -56,7 +56,7 @@ Terminal output, files and diffs, git operations, credentials, MCP tool lists, p
 
 Capabilities are named both ways in `hello`. The desktop's list (`HelloResult.capabilities`) switches features on in the app. The phone's list (`Capability.phone`) decides which **events** the desktop pushes: in the contracts' `MOBILE_EVENTS`, `transcript` needs `sessions.read`; `permission`, `permission_done` and `needs` need `needs`; `endpoint_changed` and `closing` need `core`. A phone that names only `core` gets no live approvals or counter (requests such as `needs.list` still work, which hides the bug until the app is relaunched). The phone names `core`, `sessions.read`, `sessions.send`, `sessions.stop`, `permissions.answer` and `needs`.
 
-Approvals stay live like this: `permission` adds a card, `permission_done` removes one (a note says when the Mac answered it), `needs` makes the phone read `needs.list` again, and every reconnect and every return to the foreground does the same. The session list is read again when the cards change, because its "Needs you" rows come from the same state.
+Approvals stay live like this: `permission` adds a card, `permission_done` removes one (a note says when the Mac answered it), `needs` makes the phone read `needs.list` again, and every reconnect and every return to the foreground does the same.
 
 ## Assistant in v0.10.1
 

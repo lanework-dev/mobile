@@ -175,13 +175,6 @@
     }
 
     @MainActor
-    private func previewList(connected: Bool = true, cached: Bool = false) -> SessionsListModel {
-        SessionsListModel(
-            desktopId: "d1", backend: PreviewBackend(connected: connected),
-            cache: PreviewCache(withData: cached))
-    }
-
-    @MainActor
     private func previewTranscript(
         index: Int = 0, connected: Bool = true, cached: Bool = false, markdown: Bool = false,
         queued: [QueuedSend] = []
@@ -194,6 +187,15 @@
                 snapshot: markdown ? PreviewData.markdownSnapshot : PreviewData.snapshot),
             cache: PreviewCache(
                 withData: cached, snapshot: markdown ? PreviewData.markdownSnapshot : PreviewData.snapshot))
+    }
+
+    /// What the Assistant does with a chat: the view, and the model running while it shows.
+    private struct PreviewTranscriptScreen: View {
+        @State var model: TranscriptModel
+
+        var body: some View {
+            TranscriptView(model: model).task { await model.run() }
+        }
     }
 
     private struct OutgoingGallery: View {
@@ -221,39 +223,27 @@
         }
     }
 
-    #Preview("Sessions list, light") {
-        SessionsView(model: previewList()).preferredColorScheme(.light)
-    }
-
-    #Preview("Sessions list, dark") {
-        SessionsView(model: previewList()).preferredColorScheme(.dark)
-    }
-
-    #Preview("Sessions list offline, dark") {
-        SessionsView(model: previewList(connected: false, cached: true)).preferredColorScheme(.dark)
-    }
-
     #Preview("Transcript, light") {
-        NavigationStack { TranscriptScreen(model: previewTranscript()) }.preferredColorScheme(.light)
+        NavigationStack { PreviewTranscriptScreen(model: previewTranscript()) }.preferredColorScheme(.light)
     }
 
     #Preview("Transcript, dark") {
-        NavigationStack { TranscriptScreen(model: previewTranscript()) }.preferredColorScheme(.dark)
+        NavigationStack { PreviewTranscriptScreen(model: previewTranscript()) }.preferredColorScheme(.dark)
     }
 
     #Preview("Markdown, light") {
-        NavigationStack { TranscriptScreen(model: previewTranscript(cached: true, markdown: true)) }
+        NavigationStack { PreviewTranscriptScreen(model: previewTranscript(cached: true, markdown: true)) }
             .preferredColorScheme(.light)
     }
 
     #Preview("Markdown, dark") {
-        NavigationStack { TranscriptScreen(model: previewTranscript(cached: true, markdown: true)) }
+        NavigationStack { PreviewTranscriptScreen(model: previewTranscript(cached: true, markdown: true)) }
             .preferredColorScheme(.dark)
     }
 
     #Preview("Conversation with a queued message, light") {
         NavigationStack {
-            TranscriptScreen(
+            PreviewTranscriptScreen(
                 model: previewTranscript(
                     connected: false, cached: true,
                     queued: [QueuedSend(clientId: "q1", text: "Also run the linter")]))
@@ -263,7 +253,7 @@
 
     #Preview("Conversation with a queued message, dark") {
         NavigationStack {
-            TranscriptScreen(
+            PreviewTranscriptScreen(
                 model: previewTranscript(
                     connected: false, cached: true,
                     queued: [QueuedSend(clientId: "q1", text: "Also run the linter")]))
@@ -280,12 +270,15 @@
     }
 
     #Preview("Transcript saved copy, light") {
-        NavigationStack { TranscriptScreen(model: previewTranscript(connected: false, cached: true)) }
-            .preferredColorScheme(.light)
+        NavigationStack {
+            PreviewTranscriptScreen(model: previewTranscript(connected: false, cached: true))
+        }
+        .preferredColorScheme(.light)
     }
 
     #Preview("Transcript read only, dark") {
-        NavigationStack { TranscriptScreen(model: previewTranscript(index: 3)) }.preferredColorScheme(.dark)
+        NavigationStack { PreviewTranscriptScreen(model: previewTranscript(index: 3)) }
+            .preferredColorScheme(.dark)
     }
 // swiftlint:enable opening_brace
 #endif

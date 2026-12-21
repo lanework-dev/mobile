@@ -76,13 +76,11 @@ public protocol SessionsBackend: Sendable {
 
 extension LaneworkClient: SessionsBackend {
     public func transcriptUpdates() async -> AsyncStream<TranscriptUpdate> {
-        let envelopes = envelopes()
+        let events = events()
         let (stream, continuation) = AsyncStream.makeStream(of: TranscriptUpdate.self)
         let pump = Task {
-            for await envelope in envelopes {
-                guard case .event(let frame) = envelope,
-                    case .transcript(let event, let sub?, let seq?)? = try? MobileEvent(frame)
-                else { continue }
+            for await incoming in events {
+                guard case .transcript(let event, let sub?, let seq?) = incoming else { continue }
                 continuation.yield(TranscriptUpdate(sub: sub, seq: seq, event: event))
             }
             continuation.finish()

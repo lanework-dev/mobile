@@ -4,38 +4,6 @@
     import LaneworkProtocol
     import SwiftUI
 
-    private func previewRow(
-        _ title: String, agent: String, status: String, managed: Bool = false
-    ) -> SessionRow {
-        let json = """
-            {"conversation":"x","project":"p1","title":\(String(reflecting: title)),"agent":"\(agent)",\
-            "model":"m","status":"\(status)","updatedAt":"\(Date.now.formatted(.iso8601))",\
-            "managed":\(managed),"waitingCount":0}
-            """
-        // swiftlint:disable:next force_try
-        let item = try! JSONDecoder().decode(SessionItem.self, from: Data(json.utf8))
-        return SessionRow(item: item, projectName: "lanework")
-    }
-
-    private struct RowsPreview: View {
-        var body: some View {
-            List {
-                SessionRowView(row: previewRow("Fix the sample parser", agent: "claude", status: "waiting"))
-                SessionRowView(
-                    row: previewRow(
-                        #"<lanework-handoff from="claude">Sample</lanework-handoff>"#,
-                        agent: "codex", status: "idle"))
-                SessionRowView(
-                    row: previewRow("Nightly run", agent: "opencode", status: "working", managed: true))
-                SessionRowView(row: previewRow("Try the new model", agent: "antigravity", status: "failed"))
-            }
-            .listStyle(.plain)
-        }
-    }
-
-    #Preview("Session rows, light") { RowsPreview().preferredColorScheme(.light) }
-    #Preview("Session rows, dark") { RowsPreview().preferredColorScheme(.dark) }
-
     #Preview("Typing bubble, light") {
         TypingBubble().padding().background(Palette.canvas).preferredColorScheme(.light)
     }

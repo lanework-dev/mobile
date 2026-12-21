@@ -21,10 +21,10 @@ The phone stores the pin and the desktop id.
 A phone can be paired with several Macs. What is per desktop and what is shared:
 
 - **Per desktop**: the Keychain record (`PinnedDesktop`, one item per desktop id: desktop id, name, SPKI pin, host, port, MagicDNS name and the device id that Mac gave this phone), the Store data and the outbox. The pin is checked per connection against that desktop's own pin, so one Mac can never answer for another.
-- **Shared**: the device key. It is one P-256 key for the whole phone; each Mac keeps the public key under its own device id, and the proofs carry that Mac's `kid` and `did`. The `LaunchKey` in the app authorises it once per launch and hands it to every desktop's client.
+- **Shared**: the device key. It is one P-256 key for the whole phone; each Mac keeps the public key under its own device id, and the proofs carry that Mac's `kid` and `did`. The `LaunchKey` in the app loads it once and hands it to every desktop's client; loading asks nothing.
 - **Name**: the Mac's name comes from `PairResult.desktop.name` at pairing. The contracts have no hostname field beyond that, and none was added. The person can rename a desktop on the phone; the rename is local and never sent.
 - **Selection**: the id of the desktop in use is not a secret and sits in `UserDefaults`, not the Keychain. Only the selected desktop is connected.
-- **Removing** one desktop sends `device.revoke` to that Mac (a Mac that lists the capability and is reachable), then deletes that desktop's record, data and outbox. The device key stays, and so do the other desktops.
+- **Removing** one desktop sends `device.revoke` to that Mac (a Mac that lists the capability and is reachable), then deletes that desktop's record, data and outbox. The revoke asks Face ID first (see Device key); turning it down cancels the removal. The device key stays, and so do the other desktops.
 - Pairing the same desktop id again replaces its record (and pin); that is the existing deliberate act.
 
 ### Encodings
@@ -59,9 +59,15 @@ SAS    = number mod 1 000 000, zero-padded to 6 digits, shown as "123 456"
 
 ## Device key
 
-- P-256, in the Secure Enclave, not exportable.
-- Created with `.userPresence` access control where the device supports it, so a signature needs Face ID, Touch ID or the passcode. The desktop only sees the signature.
-- The desktop keeps the public key only.
+- P-256, in the Secure Enclave, not exportable, `ThisDeviceOnly`, usable while the phone is unlocked (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, `.privateKeyUsage`). Without an enclave it is a software key in the Keychain.
+- **No `.userPresence`.** Signing never asks for Face ID, Touch ID or the passcode, so connecting to a Mac (the ticket proof, and the hello) never prompts. The desktop only sees the signature and keeps the public key.
+- **Trade-off.** The hardware no longer forces a biometric check on each signature: code running in the unlocked app can sign without the person. What stays: the key cannot leave the Secure Enclave or this phone, and the app's own checks (below).
+- **Face ID is the app's check, not the key's.** Three places ask, each with its own `LAContext` and a clear reason, never cached:
+  - the app lock ("Require Face ID to open", `AppLock`), when the setting is on;
+  - **Allow once** (`permission.answer` with `allow_once` and no answers): `LaunchSigner.StepUp.confirm` runs right before the command proof is signed, every time. If the person cancels, nothing is signed or sent (`TransportError.authenticationCancelled`). Without a passcode the phone has nothing to ask with, and the check is skipped, as the app lock is.
+  - **Unpair** (`device.revoke`, also when a desktop is removed from the Desktops list): the same `LaunchSigner.StepUp.confirm` runs right before the revoke proof is signed, every time (`LaunchSigner.requiresStepUp`). If the person cancels, nothing is signed or sent and the phone stays paired and keeps its saved data (`DesktopRemoval` stops on `TransportError.authenticationCancelled`). The prompt is inside the revoke call, so the removal waits up to a minute longer for it than for a Mac that is merely slow. A Mac without `device.revoke`, or one that is not connected, is never asked, so no prompt shows and the local unpair proceeds as before. The app lock and the Settings toggle still guard getting to the button.
+  - Deny, a question answer, `sessions.send` and `sessions.stop` ask nothing beyond the app lock. Before this change they rode the connect-time Face ID; now they are signed without a prompt.
+- **Keys from earlier builds.** Those were made with `.userPresence` and prompted on every signature. The stored item carries a version byte (`0x01` old enclave, `0x03` current, `0x02` software). At launch (`SecurityUpgrade`, before the desktops are read) an old key is replaced: the desktop records, their cached data and the key are deleted, and the pairing screen says "Security was updated. Pair your Mac again." until a Mac is paired (the notice is remembered across launches, `SecurityUpdateNotice`). The Mac only knows the old public key, so the phone must pair again; the old device row can be removed on the Mac. If a record cannot be deleted, nothing else is touched: the old key keeps working (the system asks Face ID when it signs) and the next launch tries again.
 
 ## Per-call proof
 
@@ -95,7 +101,7 @@ On the phone:
 
 - The contracts pin it with a signed vector, `fixtures/mobile/vectors/command-proof-v1.json` (two `sessions.send` commands, the second with hard escapes). `LaneworkProtocol` and `LaneworkPairing` tests carry a copy and match it byte for byte.
 - `CommandProofBuilder` (`LaneworkPairing`) builds it; `JSONValue.canonicalJSON()` (`LaneworkProtocol`) makes the canonical params.
-- `LaunchSigner.commandProof` signs with the key the launch Face ID already authorised, so a command asks for nothing more.
+- `LaunchSigner.commandProof` signs with the kept device key and asks for nothing, except Allow once and Unpair, which first run the app's Face ID check (see Device key).
 - It is signed when the frame is sent, never when it is queued, so a command waiting in the outbox never holds a stale `iat` or `jti`. A retry gets a new proof with the same `clientId`.
 - If the user cancels, nothing is sent and nothing is queued: the call throws `TransportError.authenticationCancelled`, and a queued send that cannot be signed leaves the queue with an `outboxRejected` notice (code `cancelled`).
 

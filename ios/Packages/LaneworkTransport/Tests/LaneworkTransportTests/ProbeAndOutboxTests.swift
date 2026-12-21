@@ -234,7 +234,7 @@ struct OutboxTests {
         await limited.client.start()
         try await limited.client.enqueue(send(text: "y"))
         await until("sent") { await busy.requests(method: "sessions.send").count == 1 }
-        try? await Task.sleep(for: .milliseconds(30))
+        await quiesce()
         #expect(await limited.client.pendingOutbox.count == 1)
         await limited.client.stop()
     }

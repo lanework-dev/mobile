@@ -51,7 +51,8 @@ public struct PairingView: View {
         }
         .navigationTitle("Pair with your Mac")
         .navigationBarTitleDisplayMode(.inline)
-        // The scanner is pushed too, so Back closes it.
+        // The scanner is pushed too, so Back closes it. It follows `PairingModel.phase`, not a
+        // `ShellRoute`: the first launch has no shell router, and a scan that succeeds must pop it itself.
         .navigationDestination(isPresented: scannerBinding) { scanner }
     }
 
@@ -71,6 +72,12 @@ public struct PairingView: View {
 
     private var start: some View {
         Form {
+            if let message = model.securityUpdateMessage {
+                Section {
+                    Label(message, systemImage: "lock.rotation")
+                        .font(LaneworkFont.secondary)
+                }
+            }
             Section {
                 Text("On your Mac, open Settings, Mobile, Add device, then scan the code it shows.")
                     .font(LaneworkFont.secondary)
@@ -162,16 +169,19 @@ private struct PairingReplaceWarning: View {
                     .font(LaneworkFont.secondary)
                     .foregroundStyle(Palette.secondaryText)
             }
-            Section("Saved") {
-                LabeledContent("Name", value: saved.name)
-                LabeledContent("Address", value: "\(saved.host):\(saved.port)")
-            }
-            Section("In this link") {
-                LabeledContent("Address", value: "\(link.host):\(link.port)")
+            Section {
+                LabeledContent("Mac", value: saved.name)
+                LabeledContent(
+                    change == .address ? "Old address" : "Saved address", value: "\(saved.host):\(saved.port)"
+                )
+                LabeledContent(
+                    change == .address ? "New address" : "Link address", value: "\(link.host):\(link.port)")
             }
             Section {
-                Button("Replace \(saved.name)", role: .destructive, action: onReplace)
-                    .accessibilityIdentifier("pairing.replace")
+                Button(
+                    replaceTitle, role: change == .securityKey ? .destructive : nil, action: onReplace
+                )
+                .accessibilityIdentifier("pairing.replace")
                 Button("Cancel", role: .cancel, action: onCancel)
                     .accessibilityIdentifier("pairing.replace.cancel")
             }
@@ -181,7 +191,14 @@ private struct PairingReplaceWarning: View {
     private var title: String {
         switch change {
         case .securityKey: "This replaces \(saved.name)"
-        case .address: "\(saved.name) has a new address"
+        case .address: "This Mac is already paired"
+        }
+    }
+
+    private var replaceTitle: String {
+        switch change {
+        case .securityKey: "Replace \(saved.name)"
+        case .address: "Update \(saved.name)"
         }
     }
 
@@ -195,7 +212,7 @@ private struct PairingReplaceWarning: View {
             "Its security key changed. Replace it only if you reset Lanework on that Mac. "
                 + "Otherwise another device may be posing as it, so cancel."
         case .address:
-            "This link points to another address for the same Mac. Replacing it updates the saved address."
+            "Its address changed. Updating replaces the saved address, then you check six digits on your Mac."
         }
     }
 }

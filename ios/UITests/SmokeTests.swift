@@ -46,6 +46,23 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Assistant is not available"].waitForExistence(timeout: 30))
     }
 
+    /// "Scan QR" opens the scanner (or asks for the camera). A tap that never reaches the button, as a
+    /// gesture on the surrounding Form once did, leaves the pairing screen as it was.
+    func testScanQRButtonOpensTheScanner() throws {
+        app.launch()
+        let scan = app.buttons["Scan QR"]
+        XCTAssertTrue(scan.waitForExistence(timeout: 30), "the pairing screen did not appear")
+        let monitor = addUIInterruptionMonitor(withDescription: "Camera") { alert in
+            alert.buttons["OK"].tap()
+            return true
+        }
+        defer { removeUIInterruptionMonitor(monitor) }
+        scan.tap()
+        app.tap()  // lets the monitor handle the camera alert, if one was shown
+        let opened = app.navigationBars["Scan QR"].waitForExistence(timeout: 10)
+        XCTAssertTrue(opened, "tapping Scan QR did not open the scanner")
+    }
+
     // MARK: Steps
 
     private func startPairing() throws {

@@ -7,6 +7,7 @@ import SwiftUI
 public struct PairingView: View {
     @Bindable private var model: PairingModel
     private let embedded: Bool
+    @FocusState private var pasteFocused: Bool
 
     /// `embedded` is for a screen pushed inside a navigation stack that already exists (adding another
     /// desktop): it brings no stack of its own, and the back button cancels. Alone (the first launch)
@@ -79,10 +80,13 @@ public struct PairingView: View {
                 }
             }
             Section {
-                Text("On your Mac, open Settings, Mobile, Add device, then scan the code it shows.")
-                    .font(LaneworkFont.secondary)
-                    .foregroundStyle(Palette.secondaryText)
+                // A tap on the text drops the paste field's focus. Not a gesture on the Form: that one
+                // swallowed the taps of "Scan QR" and "Continue" (see `testScanQRButtonOpensTheScanner`).
+                PairingSteps()
+                    .contentShape(Rectangle())
+                    .onTapGesture { pasteFocused = false }
                 Button("Scan QR", systemImage: "qrcode.viewfinder") {
+                    pasteFocused = false
                     Task { await model.startScanning() }
                 }
             }
@@ -93,6 +97,7 @@ public struct PairingView: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .submitLabel(.go)
+                    .focused($pasteFocused)
                     .onSubmit { model.submitPasted() }
                 Button("Continue") { model.submitPasted() }
                     .accessibilityIdentifier("pairing.continue")
@@ -109,6 +114,8 @@ public struct PairingView: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
+        .onDisappear { pasteFocused = false }
     }
 
     private func watchExpiry() async {
@@ -122,6 +129,39 @@ public struct PairingView: View {
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)
         }
+    }
+}
+
+/// The numbered steps on the Mac. The numbers sit in a column that grows with Dynamic Type, and a step
+/// that wraps lines up under its text, not under its number. VoiceOver reads each as "Step 1, ...".
+private struct PairingSteps: View {
+    static let steps = [
+        "Open Lanework on your Mac.",
+        "Go to Settings, then Mobile.",
+        "Click Add device.",
+        "Scan the code it shows, or paste the link below.",
+    ]
+
+    @ScaledMetric(relativeTo: .subheadline) private var numberWidth: CGFloat = 16
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    Text("\(index + 1).")
+                        .monospacedDigit()
+                        .frame(minWidth: numberWidth, alignment: .trailing)
+                        .accessibilityHidden(true)
+                    Text(step)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(LaneworkFont.secondary)
+                .foregroundStyle(Palette.secondaryText)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Step \(index + 1), \(step)")
+            }
+        }
+        .padding(.vertical, Space.xs)
     }
 }
 
@@ -288,4 +328,21 @@ private struct PairingProgress: View {
                 .multilineTextAlignment(.center)
         }
     }
+}
+
+#Preview("Pairing steps") {
+    Form {
+        Section {
+            PairingSteps()
+        }
+    }
+}
+
+#Preview("Pairing steps, largest text") {
+    Form {
+        Section {
+            PairingSteps()
+        }
+    }
+    .environment(\.dynamicTypeSize, .accessibility3)
 }

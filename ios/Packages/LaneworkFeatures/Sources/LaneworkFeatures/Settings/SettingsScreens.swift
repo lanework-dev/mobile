@@ -99,15 +99,13 @@ struct DesktopInfoScreen: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Name", value: desktop.name)
                 LabeledContent("Status") {
-                    Label {
-                        Text(model.banner.transport.title)
-                    } icon: {
+                    HStack(spacing: 6) {
                         Image(systemName: model.banner.transport.systemImage)
                             .foregroundStyle(model.banner.transport.tone.color)
+                            .accessibilityHidden(true)
+                        Text(model.banner.transport.title)
                     }
-                    .labelStyle(.titleAndIcon)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("settings.desktop.status")
@@ -128,8 +126,14 @@ struct DesktopInfoScreen: View {
                     .accessibilityIdentifier("settings.desktop.unpair")
             }
         }
-        .settingsPage("Current desktop")
+        .settingsPage(title)
         .unpairDialog(isPresented: $confirmingUnpair, desktop: desktop, model: model)
+    }
+
+    /// The desktop's name is the title, so the Name row is gone. Empty or blank falls back to "Desktop".
+    private var title: String {
+        let name = desktop.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Desktop" : name
     }
 
     private var isRemoved: Bool {

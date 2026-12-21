@@ -1,0 +1,59 @@
+# Protocol
+
+Status: **mirrors `github.com/lanework-dev/contracts`, tag `v0.10.1`** (`src/mobile/`, `@lanework/contracts` 0.10.1). The contracts are the source of truth; the Swift models in `ios/Packages/LaneworkProtocol` follow them, never the other way round. Golden JSON fixtures live in the contracts under `fixtures/mobile/`; the package tests carry a copy (`Tests/LaneworkProtocolTests/Fixtures`). Re-copy them when the contracts change.
+
+An earlier draft of this file (from the desktop gateway plan) differed from the contracts. Where they disagree the contracts win; the differences are listed at the end.
+
+How the phone pairs and signs is in [pairing-and-auth.md](pairing-and-auth.md). The pairing and ticket types (`pairing.ts`, `ticket.ts`, `DeviceKey`, `PublicHello`) belong to `LaneworkPairing`, not to this package.
+
+## Where each type lives
+
+| Contracts file | Swift file | Holds |
+| --- | --- | --- |
+| [`protocol.ts`](https://github.com/lanework-dev/contracts/blob/v0.10.1/src/mobile/protocol.ts) | `Envelope.swift`, `Hello.swift` | frames, error codes, `Hello`, `HelloResult`, capabilities |
+| `device.ts` (`Scope`, `DeviceView`) | `Constants.swift`, `Hello.swift` | scopes, the device record |
+| `sessions.ts` | `Sessions.swift` | projects, session rows, engine state |
+| `transcript.ts` | `Transcript.swift` | snapshot, turns, events, cursor rules (`ConversationCursor`) |
+| `permissions.ts` | `Permissions.swift` | card view, question view, answer request |
+| `needs.ts` | `Needs.swift` | needs items, assistant message |
+| `board.ts` | `Board.swift` | read-only board and card detail |
+| `methods.ts` | `Methods.swift`, `Commands.swift` | method table and each method's params and result |
+| `events.ts` | `Events.swift` | `transcript`, `permission`, `permission_done`, `needs`, `endpoint_changed`, `closing` |
+
+## What the models do
+
+- **Frames.** One JSON text frame per message. `MobileEnvelope` is `request` (`id`, `method`, `params`, optional `proof`), `response` (`id`, `ok`, then `result` or `error`) or `event` (`event`, `data`, and `sub` and `seq` for a subscription). `params`, `result` and `data` are `JSONValue`, decoded into the method's type with `decoded(as:)`.
+- **Versioning.** `hello` carries one integer `protocol` (the highest the phone speaks); the chosen version is the lower of the two. Features switch on by capability string (`Capability`), never by version. A frame carries no version.
+- **Unknown values degrade.** Every enum (`WireEnum`) has an `.unknown(raw)` case: error codes, scopes, statuses, roles, closing reasons, board roles and priorities, methods. Tagged unions (`TranscriptEvent`, `NeedsItem`, `MobileEnvelope`) have an `.unknown(kind:)` case. Unknown fields are ignored. An unknown event name is ignored, never a reason to close the socket.
+- **Idempotency.** Every command's params hold `clientId` (a UUID, made by `MobileID.make()`). Reuse the same one when retrying the same command; the desktop replays its answer for 10 minutes. `sessions.send`, `sessions.stop`, `permission.answer` and `device.revoke` also carry a signed `proof` (`MobileMethod.requiresProof`).
+- **Cursors.** `seq` is per conversation, `epoch` per desktop run. A new epoch means drop every cursor and take a snapshot. `sessions.subscribe` with `after` answers the missed events, or a snapshot when the desktop no longer holds them (`SessionsSubscribeResult.payload`). `ConversationCursor.verdict` says apply, drop, gap or new epoch.
+- **Matching a sent message to its turn.** A `TurnView` carries `id`, `role`, `text`, `truncated`, `tools` and `at`, and no `clientId`, so the phone cannot match by key. It matches a user turn with the same text that was not there when the message was sent, oldest message first.
+- **Permission answers.** `decision` is `allow_once` or `deny`, nothing else; there is no allow for the session. `answers` is for question cards only. The phone never sends a tool input, path, folder, rule or mode.
+
+## Errors and closing
+
+Fourteen codes (`ErrorCode`): `unauthorized`, `forbidden_scope`, `rate_limited`, `gone`, `managed`, `worker`, `terminal`, `not_ready`, `invalid`, `unsupported_capability`, `unsupported_method`, `revoked`, `too_large`, `internal`. `retryable` says whether the same request may be sent again. Before closing, the desktop sends a `closing` event with a reason (`shutdown`, `restart`, `address_changed`, `revoked`, `kill_switch`, `reauth`, `replaced`).
+
+Close codes (`CloseCode`) come from `MOBILE_CLOSE_CODES` in contracts `src/mobile/events.ts`: 1001 going away (`shutdown`, `restart`, `address_changed`; reconnect with backoff), 4401 `reauth` (mint a new ticket), 4403 `revoked` or `kill_switch` (do not retry), 4409 `replaced` (stay quiet). The code always arrives; the `closing` event may be lost, so act on the code and read the reason when there is one.
+
+`sessions.subscribe` answers `events` with a null `snapshot`, or a snapshot with null `events` (contracts `SessionsSubscribeResult`); any other mix throws and the caller subscribes again without `after`. `sessions.send` answers `held: true` when the device's "sending requires approval on the Mac" switch holds the prompt: it is not sent yet. A message that waited in the outbox reports the same flag when it is delivered (`outboxDelivered(held:)`), so the phone shows it as waiting for the Mac, not sent.
+
+## Assumptions (not defined in the contracts)
+
+- Timestamps stay ISO-8601 strings; the models do not parse them.
+- A missing `params`, `result` or `data` reads as an empty object.
+- The Swift models are lenient decoders. The contracts' checkers are strict (they refuse unknown fields, long strings and bad enums); the phone never needs to enforce that on frames it receives, only to respect the limits (`MobileLimits`) on frames it sends.
+
+## Differences from the earlier draft
+
+The draft described a `{v, id, t, m, p}` envelope, `hello` with `protocol: { min, max }`, eleven error codes, scoped error names such as `forbidden` and `unsupported`, and a `sessions.send` result of `{ engine }`. The contracts use the `type`, `method`, `params` envelope with no per-frame version, a single `protocol` integer, fourteen codes, and `{ engine, held }`. `held` means the Mac must approve the prompt first.
+
+## Not exposed
+
+Terminal output, files and diffs, git operations, credentials, MCP tool lists, permission rules, and raw tool input or output. Adding any of these needs a new scope and a new capability. Board writes, including a lane move, are not in v1.
+
+## Capabilities the phone names
+
+Capabilities are named both ways in `hello`. The desktop's list (`HelloResult.capabilities`) switches features on in the app. The phone's list (`Capability.phone`) decides which **events** the desktop pushes: in the contracts' `MOBILE_EVENTS`, `transcript` needs `sessions.read`; `permission`, `permission_done` and `needs` need `needs`; `endpoint_changed` and `closing` need `core`. A phone that names only `core` gets no live approvals or counter (requests such as `needs.list` still work, which hides the bug until the app is relaunched). The phone names `core`, `sessions.read`, `sessions.send`, `sessions.stop`, `permissions.answer` and `needs`.
+
+Approvals stay live like this: `permission` adds a card, `permission_done` removes one (a note says when the Mac answered it), `needs` makes the phone read `needs.list` again, and every reconnect and every return to the foreground does the same. The session list is read again when the cards change, because its "Needs you" rows come from the same state.

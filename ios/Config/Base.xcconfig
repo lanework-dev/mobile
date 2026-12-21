@@ -1,0 +1,13 @@
+// Shared by every variant. Signing material never lives in this repo:
+// set DEVELOPMENT_TEAM in a git-ignored Config/Local.xcconfig.
+#include? "Local.xcconfig"
+
+SWIFT_VERSION = 6.0
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+TARGETED_DEVICE_FAMILY = 1
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+CODE_SIGN_STYLE = Automatic
+GENERATE_INFOPLIST_FILE = NO
+INFOPLIST_FILE = App/Info.plist
+CODE_SIGN_ENTITLEMENTS = App/Lanework.entitlements

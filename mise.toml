@@ -1,0 +1,36 @@
+# Tasks: `mise tasks` lists them, `mise run <name>` runs one, from the repo root.
+# One namespace per platform; `android:*` arrives with the Android app.
+# No [tools] section: mise manages nothing here. Xcode provides Swift and
+# swift-format; xcodegen and swiftlint come from ios/Brewfile.
+
+[tasks."ios:gen"]
+description = "Generate ios/Lanework.xcodeproj from ios/project.yml (git-ignored)"
+dir = "ios"
+run = "xcodegen generate"
+
+[tasks."ios:build"]
+description = "Build the iOS Dev variant for the Simulator (generic destination, no signing)"
+depends = ["ios:gen"]
+dir = "ios"
+run = """
+xcodebuild -project Lanework.xcodeproj -scheme Lanework -configuration Dev \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath .build/DerivedData \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  build
+"""
+
+[tasks."ios:lint"]
+description = "SwiftLint over ios/, warnings are errors"
+dir = "ios"
+run = "swiftlint lint --strict"
+
+[tasks."ios:format"]
+description = "swift-format (ships with Xcode) over ios/App and ios/Packages, in place"
+dir = "ios"
+run = "xcrun swift-format format --in-place --recursive App Packages"
+
+[tasks."ios:clean"]
+description = "Remove the generated iOS project and build output"
+dir = "ios"
+run = "rm -rf Lanework.xcodeproj .build DerivedData"

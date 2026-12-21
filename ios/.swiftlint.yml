@@ -1,0 +1,17 @@
+included:
+  - App
+  - Packages
+excluded:
+  - .build
+  - "**/.build"
+disabled_rules:
+  - trailing_comma # swift-format adds them
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - sorted_imports
+line_length:
+  warning: 110
+  error: 140
+identifier_name:
+  excluded: [id, x, y, xs, s, m, l, xl] # short names for the spacing scale and coordinates

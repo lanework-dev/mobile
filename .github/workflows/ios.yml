@@ -1,0 +1,37 @@
+# One workflow per platform. android.yml comes with the Android app.
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", "docs/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", "docs/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ios
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install tools
+        run: brew bundle
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build for the iOS Simulator
+        run: |
+          xcodebuild -project Lanework.xcodeproj -scheme Lanework -configuration Dev \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: SwiftLint
+        run: swiftlint lint --strict

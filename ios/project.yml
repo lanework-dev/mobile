@@ -1,0 +1,68 @@
+# XcodeGen spec. `mise run gen` writes Lanework.xcodeproj, which is git-ignored.
+name: Lanework
+options:
+  bundleIdPrefix: dev.lanework
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0" # Swift 6 language mode; the installed toolchain (6.4) supports it.
+
+configs:
+  Dev: debug
+  Preview: release
+  Release: release
+
+configFiles:
+  Dev: Config/Dev.xcconfig
+  Preview: Config/Preview.xcconfig
+  Release: Config/Release.xcconfig
+
+packages:
+  LaneworkProtocol: { path: Packages/LaneworkProtocol }
+  LaneworkTransport: { path: Packages/LaneworkTransport }
+  LaneworkPairing: { path: Packages/LaneworkPairing }
+  LaneworkStore: { path: Packages/LaneworkStore }
+  LaneworkFeatures: { path: Packages/LaneworkFeatures }
+  LaneworkDesign: { path: Packages/LaneworkDesign }
+
+targets:
+  Lanework:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - Lanework.entitlements
+    dependencies:
+      - package: LaneworkFeatures
+      - package: LaneworkDesign
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Lanework looks for your desktop on your local network so it can show your sessions.
+        NSBonjourServices: ["_lanework._tcp"] # stub: the service name is TBD with the desktop gateway
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    entitlements:
+      path: App/Lanework.entitlements
+      properties: {} # stub: no push, no associated domains yet
+
+schemes:
+  Lanework:
+    build:
+      targets:
+        Lanework: all
+    run:
+      config: Dev
+    profile:
+      config: Preview
+    archive:
+      config: Release

@@ -1,0 +1,3 @@
+# brew bundle: tools mise does not manage. Xcode itself is a prerequisite.
+brew "xcodegen"
+brew "swiftlint"

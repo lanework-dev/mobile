@@ -239,6 +239,7 @@ struct AllowOnceStepUpTests {
         #expect(LaunchSigner.requiresStepUp(method: .permissionAnswer, params: try answer(.allowOnce)))
         #expect(!LaunchSigner.requiresStepUp(method: .permissionAnswer, params: try answer(.deny)))
         #expect(!LaunchSigner.requiresStepUp(method: .sessionsStop, params: .object([:])))
+        #expect(!LaunchSigner.requiresStepUp(method: .assistantStart, params: .object([:])))
     }
 
     @Test func onlyAToolAllowOnceIsAnAllowOnce() throws {

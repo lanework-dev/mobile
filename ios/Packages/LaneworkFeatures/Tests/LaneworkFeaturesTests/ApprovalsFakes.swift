@@ -197,5 +197,9 @@ final class FakeDesktopClient: DesktopClient, Sendable {
     // AssistantBackend
     func supportsAssistant() async -> Bool { false }
     func assistantOpen(project: String) async throws -> AssistantOpenResult { throw AssistantUnavailable() }
+    func supportsAssistantStart() async -> Bool { false }
+    func assistantStart(clientId: String, project: String) async throws -> AssistantStartResult {
+        throw AssistantUnavailable()
+    }
 }
 // swiftlint:enable opening_brace

@@ -16,6 +16,8 @@ public enum Capability {
     public static let needs = "needs"
     /// Open the Assistant's conversation.
     public static let assistant = "assistant"
+    /// Create the Assistant's conversation. Older desktops do not list it: keep `assistant.open` only.
+    public static let assistantStart = "assistant.start"
     /// The board, read only.
     public static let boardRead = "board.read"
     /// The device unpairs itself. Older desktops do not list it: skip the call.

@@ -24,6 +24,8 @@ public enum MobileMethod: WireEnum {
     case needsList
     /// Open the Assistant's conversation.
     case assistantOpen
+    /// Create the Assistant's conversation when the Mac has none (contracts 0.11.0).
+    case assistantStart
     /// The board.
     case boardView
     /// One card's detail.
@@ -38,7 +40,7 @@ public enum MobileMethod: WireEnum {
         [
             .hello, .ping, .projectsList, .sessionsList, .sessionsSubscribe, .sessionsUnsubscribe,
             .sessionsEarlier, .sessionsSend, .sessionsStop, .permissionAnswer, .needsList,
-            .assistantOpen, .boardView, .boardCard, .deviceRevoke,
+            .assistantOpen, .assistantStart, .boardView, .boardCard, .deviceRevoke,
         ]
     }
 
@@ -57,6 +59,7 @@ public enum MobileMethod: WireEnum {
         case .permissionAnswer: "permission.answer"
         case .needsList: "needs.list"
         case .assistantOpen: "assistant.open"
+        case .assistantStart: "assistant.start"
         case .boardView: "board.view"
         case .boardCard: "board.card"
         case .deviceRevoke: "device.revoke"
@@ -73,7 +76,7 @@ public enum MobileMethod: WireEnum {
             .sessionsRead
         case .sessionsSend, .sessionsStop: .sessionsWrite
         case .permissionAnswer: .permissionsAnswer
-        case .assistantOpen: .assistantChat
+        case .assistantOpen, .assistantStart: .assistantChat
         case .boardView, .boardCard: .boardRead
         }
     }
@@ -90,6 +93,7 @@ public enum MobileMethod: WireEnum {
         case .permissionAnswer: Capability.permissionsAnswer
         case .needsList: Capability.needs
         case .assistantOpen: Capability.assistant
+        case .assistantStart: Capability.assistantStart
         case .boardView, .boardCard: Capability.boardRead
         case .deviceRevoke: Capability.deviceRevoke
         }
@@ -98,7 +102,7 @@ public enum MobileMethod: WireEnum {
     /// Whether the frame carries a `CommandProof` (a Secure Enclave signature).
     public var requiresProof: Bool {
         self == .sessionsSend || self == .sessionsStop || self == .permissionAnswer
-            || self == .deviceRevoke
+            || self == .deviceRevoke || self == .assistantStart
     }
 }
 

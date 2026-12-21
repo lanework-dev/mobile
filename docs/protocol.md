@@ -1,6 +1,6 @@
 # Protocol
 
-Status: **mirrors `github.com/lanework-dev/contracts`, tag `v0.10.1`** (`src/mobile/`, `@lanework/contracts` 0.10.1). The contracts are the source of truth; the Swift models in `ios/Packages/LaneworkProtocol` follow them, never the other way round. Golden JSON fixtures live in the contracts under `fixtures/mobile/`; the package tests carry a copy (`Tests/LaneworkProtocolTests/Fixtures`). Re-copy them when the contracts change.
+Status: **mirrors `github.com/lanework-dev/contracts`, tag `v0.11.0`** (`src/mobile/`, `@lanework/contracts` 0.11.0). The contracts are the source of truth; the Swift models in `ios/Packages/LaneworkProtocol` follow them, never the other way round. Golden JSON fixtures live in the contracts under `fixtures/mobile/`; the package tests carry a copy (`Tests/LaneworkProtocolTests/Fixtures`). Re-copy them when the contracts change.
 
 An earlier draft of this file (from the desktop gateway plan) differed from the contracts. Where they disagree the contracts win; the differences are listed at the end.
 
@@ -10,7 +10,7 @@ How the phone pairs and signs is in [pairing-and-auth.md](pairing-and-auth.md). 
 
 | Contracts file | Swift file | Holds |
 | --- | --- | --- |
-| [`protocol.ts`](https://github.com/lanework-dev/contracts/blob/v0.10.1/src/mobile/protocol.ts) | `Envelope.swift`, `Hello.swift` | frames, error codes, `Hello`, `HelloResult`, capabilities |
+| [`protocol.ts`](https://github.com/lanework-dev/contracts/blob/v0.11.0/src/mobile/protocol.ts) | `Envelope.swift`, `Hello.swift` | frames, error codes, `Hello`, `HelloResult`, capabilities |
 | `device.ts` (`Scope`, `DeviceView`) | `Constants.swift`, `Hello.swift` | scopes, the device record |
 | `sessions.ts` | `Sessions.swift` | projects, session rows, engine state |
 | `transcript.ts` | `Transcript.swift` | snapshot, turns, events, cursor rules (`ConversationCursor`) |
@@ -58,8 +58,10 @@ Capabilities are named both ways in `hello`. The desktop's list (`HelloResult.ca
 
 Approvals stay live like this: `permission` adds a card, `permission_done` removes one (a note says when the Mac answered it), `needs` makes the phone read `needs.list` again, and every reconnect and every return to the foreground does the same.
 
-## Assistant in v0.10.1
+## Assistant in v0.11.0
 
 The contracts provide `Capability.assistant` (`"assistant"`), `Scope.assistantChat` (`"assistant:chat"`), and `assistant.open` (`{ clientId, project }` -> `{ conversation }`, returning `gone` when the Assistant has never been opened on the Mac). Once opened, `conversation` is an ordinary conversation id used with `sessions.subscribe`, `sessions.send`, `sessions.stop`, and `sessions.earlier`.
 
-What is not in `v0.10.1`: there is no project-less desktop-wide Assistant method and `SessionItem` carries no `assistant` kind/flag, so the phone resolves the conversation per project from `projects.list` (and caches the resolved `(project, conversation)` per `desktopId`).
+`assistant.start` (`{ clientId, project }` -> `{ conversation, created }`, capability `assistant.start`, scope `assistant:chat`) creates the Assistant's conversation when the Mac has none. It is signed (`CommandProof`), never queued in the outbox, and needs a live socket. A retry with the same `clientId` within ten minutes replays the first answer, so the phone keeps the key until the call succeeds. It answers `gone` only when the project is missing or not shared, `internal` when the Assistant's model is not Claude, and `unsupported_capability` on an older Mac. The Home empty state offers **Start Assistant** only when the desktop names the capability.
+
+What is not in `v0.11.0`: there is no project-less desktop-wide Assistant method and `SessionItem` carries no `assistant` kind/flag, so the phone resolves the conversation per project from `projects.list` (and caches the resolved `(project, conversation)` per `desktopId`).

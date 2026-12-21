@@ -5,9 +5,9 @@ import Testing
 
 /// Reads the contracts' golden fixtures (`fixtures/mobile/`), copied into the test bundle.
 enum Fixture {
-    static func data(_ name: String) throws -> Data {
+    static func data(_ name: String, folder: String = "Fixtures") throws -> Data {
         let url = try #require(
-            Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
+            Bundle.module.url(forResource: name, withExtension: "json", subdirectory: folder))
         return try Data(contentsOf: url)
     }
 

@@ -12,6 +12,10 @@ final class FakeAssistantBackend: AssistantBackend, Sendable {
         var responses: [String: Result<AssistantOpenResult, ErrorBody>] = [:]
         var openedProjects: [String] = []
         var held: [String: AsyncStream<Void>] = [:]
+        var startSupported = false
+        var startReplies: [Result<AssistantStartResult, any Error>] = []
+        var startIds: [String] = []
+        var startHeld: [String: AsyncStream<Void>] = [:]
     }
 
     private let state = Mutex(State())
@@ -24,6 +28,17 @@ final class FakeAssistantBackend: AssistantBackend, Sendable {
         state.withLock { $0.responses[project] = result }
     }
 
+    func setStartSupported(_ supported: Bool) {
+        state.withLock { $0.startSupported = supported }
+    }
+
+    /// The next `assistantStart` answers with `reply`; replies are used in order.
+    func scriptStart(_ reply: Result<AssistantStartResult, any Error>) {
+        state.withLock { $0.startReplies.append(reply) }
+    }
+
+    var startClientIds: [String] { state.withLock { $0.startIds } }
+
     var openedProjects: [String] { state.withLock { $0.openedProjects } }
 
     /// The next `assistantOpen` for `project` waits until the returned closure is called.
@@ -33,8 +48,30 @@ final class FakeAssistantBackend: AssistantBackend, Sendable {
         return { continuation.yield() }
     }
 
+    /// The next `assistantStart` for `project` waits until the returned closure is called.
+    func holdStart(project: String) -> @Sendable () -> Void {
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+        state.withLock { $0.startHeld[project] = stream }
+        return { continuation.yield() }
+    }
+
     func supportsAssistant() async -> Bool {
         state.withLock { $0.supported }
+    }
+
+    func supportsAssistantStart() async -> Bool {
+        state.withLock { $0.startSupported }
+    }
+
+    func assistantStart(clientId: String, project: String) async throws -> AssistantStartResult {
+        let gate = state.withLock { $0.startHeld.removeValue(forKey: project) }
+        if let gate { for await _ in gate { break } }
+        let reply = state.withLock { state -> Result<AssistantStartResult, any Error> in
+            state.startIds.append(clientId)
+            return state.startReplies.isEmpty
+                ? .failure(TransportError.timeout) : state.startReplies.removeFirst()
+        }
+        return try reply.get()
     }
 
     func assistantOpen(project: String) async throws -> AssistantOpenResult {

@@ -273,6 +273,32 @@ public struct AssistantOpenResult: Codable, Hashable, Sendable {
     public var conversation: String
 }
 
+/// `assistant.start`'s params. Signed (`CommandProof`). A retry with the same `clientId` within ten
+/// minutes replays the first answer, so a lost ack never makes a second conversation.
+public struct AssistantStartParams: Codable, Hashable, Sendable, MobileCommand {
+    /// The method name.
+    public static let method = MobileMethod.assistantStart
+    /// The result.
+    public typealias Result = AssistantStartResult
+    /// Idempotency key.
+    public var clientId: String
+    /// Project id.
+    public var project: String
+    /// Creates params.
+    public init(clientId: String = MobileID.make(), project: String) {
+        self.clientId = clientId
+        self.project = project
+    }
+}
+
+/// `assistant.start`'s result: the conversation id, and whether this call created it.
+public struct AssistantStartResult: Codable, Hashable, Sendable {
+    /// The conversation id; use it with `sessions.subscribe` and `sessions.send`.
+    public var conversation: String
+    /// True when this call made the conversation, false when the Mac already had it.
+    public var created: Bool
+}
+
 /// `board.view`'s params.
 public struct BoardViewParams: Codable, Hashable, Sendable, MobileCommand {
     /// The method name.

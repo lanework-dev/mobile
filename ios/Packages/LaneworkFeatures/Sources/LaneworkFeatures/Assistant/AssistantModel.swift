@@ -16,6 +16,13 @@ public final class AssistantModel {
         case failed(String)
     }
 
+    /// The Start Assistant button's own state, apart from the screen's `phase`.
+    public enum StartState: Equatable {
+        case idle
+        case starting
+        case failed(String)
+    }
+
     public private(set) var phase: Phase = .loading
     public private(set) var transcript: TranscriptModel?
     public private(set) var projects: [ProjectItem] = []
@@ -23,6 +30,9 @@ public final class AssistantModel {
     public private(set) var isLive = false
     /// A project the reader picked is opening on the Mac.
     public private(set) var isSwitchingProject = false
+    /// The Mac can create the Assistant itself (`assistant.start`) and a project is there to start.
+    public private(set) var canStart = false
+    public private(set) var start: StartState = .idle
 
     private let desktopId: String
     private let backend: any AssistantBackend
@@ -33,6 +43,20 @@ public final class AssistantModel {
     /// Bumped by every user or refresh choice of a project; an open that returns after a newer one
     /// started is stale and must not replace the screen.
     private var openEpoch = 0
+    /// The key of the last start attempt that did not finish, kept so a Retry cannot make a second
+    /// conversation (the Mac replays the first answer to the same key for ten minutes).
+    private var pendingStart: PendingStart?
+    /// Bumped when the chosen project changes: a start that returns after it belongs to the old project.
+    private var startEpoch = 0
+
+    private struct PendingStart {
+        let clientId: String
+        let project: String
+        let since: Date
+    }
+
+    /// The Mac keeps the answer to a `clientId` for ten minutes (contracts `assistant.start`).
+    private static let idempotencyWindow: TimeInterval = 600
 
     public init(
         desktopId: String,
@@ -71,12 +95,15 @@ public final class AssistantModel {
     /// Re-checks Assistant availability and opens the conversation on the Mac.
     public func refresh() async {
         guard await backend.supportsAssistant() else {
+            canStart = false
             if transcript == nil { phase = .unsupported }
             return
         }
+        let startSupported = await backend.supportsAssistantStart()
         do {
             let fetchedProjects = try await sessionsBackend.projects()
             projects = fetchedProjects
+            canStart = startSupported && !fetchedProjects.isEmpty
             try? await cache.replaceProjects(desktopId: desktopId, fetchedProjects, at: now())
             guard !fetchedProjects.isEmpty else {
                 try? await cache.clearAssistantConversation(desktopId: desktopId, at: now())
@@ -99,6 +126,7 @@ public final class AssistantModel {
     /// Switches which project's Assistant conversation is shown.
     public func selectProject(_ projectId: String) async {
         guard projects.contains(where: { $0.id == projectId }) else { return }
+        if projectId != selectedProjectId { resetStart() }
         selectedProjectId = projectId
         openEpoch += 1
         guard isLive else {
@@ -113,6 +141,51 @@ public final class AssistantModel {
         await openProject(projectId, userChoice: true)
         // A newer choice owns the indicator now.
         if epoch == openEpoch { isSwitchingProject = false }
+    }
+
+    /// Creates the project's Assistant on the Mac and opens it. One attempt at a time; a failure keeps
+    /// its clientId so Retry is the same command.
+    public func startAssistant() async {
+        guard canStart, isLive, start != .starting,
+            let project = selectedProjectId ?? projects.first?.id
+        else { return }
+        let clientId = startClientId(for: project)
+        let epoch = startEpoch
+        start = .starting
+        do {
+            let result = try await backend.assistantStart(clientId: clientId, project: project)
+            guard epoch == startEpoch else { return }
+            pendingStart = nil
+            start = .idle
+            // An open that was already in flight answers `gone` for a conversation that now exists.
+            openEpoch += 1
+            isSwitchingProject = false
+            await applyOpened(project: project, conversation: result.conversation)
+        } catch {
+            if AssistantStartMessage.isUnsupported(error) { canStart = false }
+            guard epoch == startEpoch else { return }
+            start = .failed(AssistantStartMessage.text(for: error))
+            if AssistantStartMessage.isUnsupported(error) { pendingStart = nil }
+        }
+    }
+
+    /// Another project is shown: its button starts clean and an answer still on its way for the
+    /// old one is ignored.
+    private func resetStart() {
+        startEpoch += 1
+        pendingStart = nil
+        start = .idle
+    }
+
+    /// The key to send: the unfinished attempt's own while the Mac still replays it, else a new one.
+    private func startClientId(for project: String) -> String {
+        if let pending = pendingStart, pending.project == project,
+            now().timeIntervalSince(pending.since) < Self.idempotencyWindow {
+            return pending.clientId
+        }
+        let clientId = MobileID.make()
+        pendingStart = PendingStart(clientId: clientId, project: project, since: now())
+        return clientId
     }
 
     private func loadCache() async {

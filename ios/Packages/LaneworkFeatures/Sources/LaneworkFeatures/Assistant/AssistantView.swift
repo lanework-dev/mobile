@@ -63,6 +63,17 @@ public struct AssistantView: View {
         } else if case .ready = model.phase {
             EmptyView()
         } else {
+            screen
+            .background { AssistantBackground() }
+            .modifier(AssistantBarChrome(chrome: chrome))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
+        if case .notOpenedOnMac = model.phase, model.canStart {
+            startScreen
+        } else {
             StatefulScreen(
                 phase: statePhase,
                 empty: emptyContent,
@@ -71,9 +82,50 @@ public struct AssistantView: View {
             ) {
                 EmptyView()
             }
-            .background { AssistantBackground() }
-            .modifier(AssistantBarChrome(chrome: chrome))
-            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    /// The Mac can create the Assistant: say so and offer the one button that does it.
+    private var startScreen: some View {
+        EmptyState(
+            systemImage: "sparkles", title: "No Assistant yet",
+            message: "Start it here. It opens on your Mac too."
+        ) {
+            VStack(spacing: Space.s) {
+                Button {
+                    Task { await model.startAssistant() }
+                } label: {
+                    Group {
+                        if model.start == .starting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text(model.start == .idle ? "Start Assistant" : "Retry")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .padding(.horizontal, Space.l)
+                    .frame(minHeight: Hit.minimum)
+                    .laneGlass(
+                        in: Capsule(), tint: Color.accentColor, interactive: true,
+                        fallback: AnyShapeStyle(Color.accentColor), decorated: false)
+                }
+                .buttonStyle(.plain)
+                .disabled(!model.isLive || model.start == .starting)
+                .opacity(model.isLive ? 1 : 0.5)
+                .accessibilityIdentifier("assistant.start")
+                .accessibilityLabel(model.start == .starting ? "Starting Assistant" : "Start Assistant")
+                if !model.isLive {
+                    Text("Connect to your Mac to start")
+                        .font(LaneworkFont.footnote)
+                        .foregroundStyle(Palette.secondaryText)
+                } else if case .failed(let message) = model.start {
+                    Text(message)
+                        .font(LaneworkFont.footnote)
+                        .foregroundStyle(Palette.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
+            }
         }
     }
 

@@ -20,18 +20,8 @@ struct ShellTabsTests {
         #expect(!shell.isSettingsOpen)
         #expect(shell.restoresKeyboardOnClose)
 
-        // A row closes the sheet; the route is pushed only once the sheet is gone.
-        shell.openSettings()
-        shell.leaveSettings(for: .addDesktop)
-        #expect(!shell.isSettingsOpen)
-        #expect(shell.path.isEmpty)
-        #expect(!shell.restoresKeyboardOnClose)
-        shell.settingsDidDismiss()
-        #expect(shell.path == [.addDesktop])
-        shell.settingsDidDismiss()
-        #expect(shell.path == [.addDesktop])
-
         // A pushed screen has no Settings.
+        shell.push(.details("c1"))
         shell.openSettings()
         #expect(!shell.isSettingsOpen)
 
@@ -42,36 +32,13 @@ struct ShellTabsTests {
         #expect(shell.coversHome)
         shell.closeApprovals()
         #expect(!shell.coversHome)
-
-        // Swiping the sheet down leaves nothing pending.
-        shell.openSettings()
-        shell.leaveSettings(for: .addDesktop)
-        shell.openSettings()
-        shell.closeSettings()
-        shell.settingsDidDismiss()
-        #expect(shell.path.isEmpty)
     }
 
     @Test func pushDoesNotDuplicateTheTopRoute() {
         let shell = ShellModel()
         shell.push(.details("c1"))
         shell.push(.details("c1"))
-        shell.push(.addDesktop)
-        #expect(shell.path == [.details("c1"), .addDesktop])
-    }
-
-    @Test func addDesktopIsPoppedThroughItsOwnRoute() {
-        let shell = ShellModel()
-        shell.push(.addDesktop)
-        #expect(shell.path == [.addDesktop])
-
-        // A finished pairing leaves the pairing screen.
-        shell.pop(through: .addDesktop)
-        #expect(shell.path.isEmpty)
-
-        // A route that is not on the path changes nothing.
-        shell.pop(through: .addDesktop)
-        #expect(shell.path.isEmpty)
+        #expect(shell.path == [.details("c1")])
     }
 
     @Test func projectFilterIgnoresCaseAndDiacritics() {
@@ -122,12 +89,11 @@ struct ShellTabsTests {
         #expect(shell.approvalSheet == nil)
     }
 
-    @Test func settingsAndDetailsAreRoutes() {
+    @Test func detailsIsARoute() {
         let shell = ShellModel()
         shell.openSettings()
-        shell.leaveSettings(for: .addDesktop)
-        shell.settingsDidDismiss()
-        #expect(shell.path == [.addDesktop])
+        shell.closeSettings()
+        #expect(shell.path.isEmpty)
         #expect(!shell.isSettingsOpen)
 
         // The details screen is a route on the stack over Home, so back returns to the chat.

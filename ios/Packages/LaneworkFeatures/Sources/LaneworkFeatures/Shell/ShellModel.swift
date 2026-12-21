@@ -5,8 +5,6 @@ import Observation
 /// Destinations pushed onto the root `NavigationStack` from Home's Settings screen and the screens after it.
 /// A conversation is named by its id, so a route is plain data a deep link can build.
 public enum ShellRoute: Hashable, Sendable {
-    /// The pairing flow for another desktop, pushed once the Settings sheet is gone.
-    case addDesktop
     /// What is known about the Assistant's conversation, pushed from its chat.
     case details(String)
 }
@@ -23,11 +21,9 @@ public final class ShellModel {
     /// The Settings sheet is open over Home (`.sheet(isPresented:)`, `.large`, like Approvals). Home's
     /// composer watches it to put the keyboard away and to bring it back.
     public var isSettingsOpen = false
-    /// Closing Settings by itself gives the keyboard back; leaving for another screen does not.
+    /// Closing Settings gives the keyboard back (every Settings screen, pairing included, is pushed
+    /// inside the sheet, so nothing leaves it for another screen).
     public private(set) var restoresKeyboardOnClose = true
-    /// What Settings was closed for. It runs once the sheet is gone, so the push or the next sheet
-    /// never starts under a sheet that is still on its way down.
-    private var afterSettings: ShellRoute?
 
     /// The Approvals sheet is open. It is a sheet, not a route: the one list of what waits on the
     /// user, over whatever screen they were on.
@@ -70,27 +66,11 @@ public final class ShellModel {
     public func openSettings() {
         guard path.isEmpty, !isSettingsOpen else { return }
         restoresKeyboardOnClose = true
-        afterSettings = nil
         isSettingsOpen = true
     }
 
     public func closeSettings() {
-        afterSettings = nil
         isSettingsOpen = false
-    }
-
-    /// Closes Settings and pushes `route` once the sheet is gone (the pairing flow).
-    public func leaveSettings(for route: ShellRoute) {
-        guard isSettingsOpen else { return push(route) }
-        restoresKeyboardOnClose = false
-        afterSettings = route
-        isSettingsOpen = false
-    }
-
-    /// The sheet's `onDismiss`: runs what Settings was closed for, however it was closed.
-    func settingsDidDismiss() {
-        defer { afterSettings = nil }
-        if let route = afterSettings { push(route) }
     }
 
     /// Opens the Approvals sheet over the current screen.

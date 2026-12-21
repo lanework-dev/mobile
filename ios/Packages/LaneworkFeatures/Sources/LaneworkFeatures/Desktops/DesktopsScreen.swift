@@ -9,7 +9,6 @@ import SwiftUI
 public struct DesktopsScreen: View {
     private let model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @Environment(ShellModel.self) private var shell: ShellModel?
     @State private var renaming: PinnedDesktop?
     @State private var newName = ""
     @State private var removing: PinnedDesktop?
@@ -62,10 +61,9 @@ public struct DesktopsScreen: View {
                 .onDelete { offsets in removing = offsets.first.map { model.desktops[$0] } }
             }
             Section {
-                Button("Add desktop", systemImage: "plus") {
-                    model.beginAddingDesktop()
-                    // Pairing is a root route: from the Settings sheet, close it first.
-                    if let shell { shell.leaveSettings(for: .addDesktop) }
+                // Pushed on the Settings stack: `ShellSettingsView` starts the pairing flow when it appears.
+                NavigationLink(value: SettingsRoute.addDesktop) {
+                    Label("Add desktop", systemImage: "plus")
                 }
                 .accessibilityIdentifier("desktops.add")
             } footer: {
@@ -100,12 +98,12 @@ public struct DesktopsScreen: View {
     }
 }
 
-/// The rename alert and the remove confirmation.
-private struct DesktopDialogs: ViewModifier {
+/// The rename alert, shared by the switcher and the desktop's detail screen. Sets `renaming` to the
+/// desktop being named and `newName` to its current name; Save goes through `AppModel.rename`.
+struct DesktopRenameAlert: ViewModifier {
     let model: AppModel
     @Binding var renaming: PinnedDesktop?
     @Binding var newName: String
-    @Binding var removing: PinnedDesktop?
 
     func body(content: Content) -> some View {
         content
@@ -116,6 +114,23 @@ private struct DesktopDialogs: ViewModifier {
                     if let desktop = renaming { Task { await model.rename(desktop, to: newName) } }
                 }
             }
+    }
+
+    private var renamingBinding: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+}
+
+/// The rename alert and the remove confirmation.
+private struct DesktopDialogs: ViewModifier {
+    let model: AppModel
+    @Binding var renaming: PinnedDesktop?
+    @Binding var newName: String
+    @Binding var removing: PinnedDesktop?
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(DesktopRenameAlert(model: model, renaming: $renaming, newName: $newName))
             .confirmationDialog(
                 "Remove \(removing?.name ?? "this desktop")?", isPresented: removingBinding,
                 titleVisibility: .visible
@@ -131,10 +146,6 @@ private struct DesktopDialogs: ViewModifier {
                         + "Your other desktops stay paired."
                 )
             }
-    }
-
-    private var renamingBinding: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
     }
 
     private var removingBinding: Binding<Bool> {

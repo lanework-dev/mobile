@@ -25,17 +25,14 @@ public struct AppShell: View {
         }
         .id(desktop.desktopId)
         .environment(shell)
-        // Settings is a page sheet like Approvals. Its screens push inside the sheet; only the pairing
-        // flow leaves it, pushed from `onDismiss` once the sheet is gone.
-        .sheet(
-            isPresented: $shell.isSettingsOpen, onDismiss: { shell.settingsDidDismiss() },
-            content: {
-                settings
-                    .presentationDetents([.large])
-                    .presentationBackground(Palette.page)
-                    .environment(shell)
-            }
-        )
+        // Settings is a page sheet like Approvals. Every screen of it, the pairing flow included, is
+        // pushed inside the sheet.
+        .sheet(isPresented: $shell.isSettingsOpen) {
+            settings
+                .presentationDetents([.large])
+                .presentationBackground(Palette.page)
+                .environment(shell)
+        }
         // One approval sheet at a time: from the root, or from the Approvals sheet while it is open,
         // because a sheet is presented from the topmost sheet.
         .sheet(item: approvalSheet(whenListOpen: false)) { approvalSheetContent($0) }
@@ -62,14 +59,6 @@ public struct AppShell: View {
         .onChange(of: model.approvals?.cards.map(\.id) ?? []) { old, ids in
             shell.reconcile(waiting: ids)
             announceNewApprovals(old: old, new: ids)
-        }
-        .onChange(of: shell.path) { _, path in
-            // Back from the pairing screen cancels adding a desktop.
-            if model.isAddingDesktop, !path.contains(.addDesktop) { model.cancelAddingDesktop() }
-        }
-        .onChange(of: model.isAddingDesktop) { wasAdding, isAdding in
-            // A finished pairing selects the new desktop: pop the pairing screen.
-            if wasAdding, !isAdding, case .paired = model.pairing.phase { shell.pop(through: .addDesktop) }
         }
         .onChange(of: model.banner.transport) { _, health in
             if health != .connecting { Announcements.post(Announcements.connection(health)) }
@@ -127,8 +116,6 @@ public struct AppShell: View {
 
     @ViewBuilder private func destinationView(for destination: ShellRoute) -> some View {
         switch destination {
-        case .addDesktop:
-            PairingView(model: model.pairing, embedded: true)
         case .details(let conversation):
             if let transcript = model.transcript(conversation: conversation) {
                 TranscriptDetails(model: transcript)

@@ -51,9 +51,27 @@ struct ShellSettingsView: View {
                 case .desktops: DesktopsScreen(model: model)
                 case .security: SecurityScreen()
                 case .desktop: DesktopInfoScreen(desktop: desktop, model: model)
+                case .renameDesktop: RenameDesktopScreen(desktop: desktop, model: model)
                 case .unpair: UnpairScreen(desktop: desktop, model: model)
+                case .addDesktop:
+                    PairingView(model: model.pairing, embedded: true)
+                        // Not on every appear: coming back from the scanner must keep the phase.
+                        .task { if !model.isAddingDesktop { model.beginAddingDesktop() } }
                 }
             }
+        }
+        // Back from the pairing screen, or the sheet swiped down over it, cancels adding a desktop.
+        .onChange(of: path) { _, path in
+            if model.isAddingDesktop, !path.contains(.addDesktop) { model.cancelAddingDesktop() }
+        }
+        .onDisappear { if model.isAddingDesktop { model.cancelAddingDesktop() } }
+        // A finished pairing selects the new desktop (which rebuilds the root stack, not this sheet):
+        // leave the pairing screen for the list it came from.
+        .onChange(of: model.isAddingDesktop) { wasAdding, isAdding in
+            guard wasAdding, !isAdding, case .paired = model.pairing.phase,
+                let index = path.lastIndex(of: .addDesktop)
+            else { return }
+            path.removeSubrange(index...)
         }
     }
 

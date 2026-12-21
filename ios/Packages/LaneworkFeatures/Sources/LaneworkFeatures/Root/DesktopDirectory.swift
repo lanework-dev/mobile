@@ -70,9 +70,14 @@ final class DesktopDirectory {
         lastSeen[id] = nil
     }
 
+    /// The name a desktop is saved under: trimmed and capped at 60 characters. Empty means "no change".
+    static func normalizedName(_ name: String) -> String {
+        String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+    }
+
     /// Names a desktop on this phone only. An empty name changes nothing.
     func rename(_ desktop: PinnedDesktop, to name: String) async {
-        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        let trimmed = Self.normalizedName(name)
         guard !trimmed.isEmpty, let current = self.desktop(id: desktop.desktopId), current.name != trimmed
         else { return }
         let renamed = current.renamed(to: trimmed)

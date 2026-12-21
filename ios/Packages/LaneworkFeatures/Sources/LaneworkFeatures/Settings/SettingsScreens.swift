@@ -10,7 +10,10 @@ enum SettingsRoute: Hashable {
     case desktops
     case security
     case desktop
+    case renameDesktop
     case unpair
+    /// The pairing flow for another desktop ("Pair with your Mac"), pushed from the Desktops list.
+    case addDesktop
 }
 
 extension View {
@@ -98,6 +101,14 @@ struct DesktopInfoScreen: View {
 
     var body: some View {
         List {
+            if !isRemoved {
+                Section {
+                    NavigationLink(value: SettingsRoute.renameDesktop) {
+                        LabeledContent("Name", value: title)
+                    }
+                    .accessibilityIdentifier("desktop.name.row")
+                }
+            }
             Section {
                 LabeledContent("Status") {
                     HStack(spacing: 6) {

@@ -1,6 +1,6 @@
 # Lanework mobile
 
-A companion app (iOS first, Android later) for the [Lanework](https://github.com/fuongz/lanework) desktop app: watch your agent sessions, answer permission prompts, send a message, chat with the Assistant and read the board from your phone.
+A companion app (iOS first, Android later) for the [Lanework](https://github.com/lanework-dev/lanework) desktop app: watch your agent sessions, answer permission prompts, send a message, chat with the Assistant and read the board from your phone.
 
 **Status: scaffold.** The app launches to an empty "Not paired yet" screen. There is no networking, pairing or protocol code yet.
 

@@ -3,7 +3,7 @@
 This file holds what is particular to this repo. How to use the Lanework
 board comes with the `lanework` MCP server's instructions, not from here.
 Follow these conventions while always respecting the user's latest explicit
-instructions. The sibling desktop repo (`fuongz/lanework`) has the house style
+instructions. The sibling desktop repo (`lanework-dev/lanework`) has the house style
 this file is adapted from.
 
 ## Lanework board

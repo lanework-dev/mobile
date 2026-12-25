@@ -305,7 +305,7 @@ struct Harness {
     init(
         hosts: [String] = Harness.hosts, epochs observer: (any EpochObserving)? = nil,
         authorizer: TicketAuthorizer? = nil, persistence: (any OutboxPersisting)? = nil,
-        signer: CommandSigner? = nil
+        heldPersistence: (any HeldSendPersisting)? = nil, signer: CommandSigner? = nil
     ) {
         var configuration = TransportConfiguration(
             desktopId: "AAECAwQFBgcICQoLDA0ODw", deviceId: "ZGVmZ2hpamtsbW5vcHFycw", hosts: hosts,
@@ -320,7 +320,8 @@ struct Harness {
                 signs.bump()
                 return "proof-\(signs.value)"
             },
-            epochs: observer ?? epochs, persistence: persistence, clock: clock)
+            epochs: observer ?? epochs, persistence: persistence, heldPersistence: heldPersistence,
+            clock: clock)
     }
 }
 

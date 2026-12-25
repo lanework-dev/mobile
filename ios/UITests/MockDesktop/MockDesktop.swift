@@ -45,6 +45,28 @@ final class MockDesktop: @unchecked Sendable {
         }
     }
 
+    /// A prompt the mock holds: what the `send_state` event names.
+    struct HeldPrompt {
+        let sendId: String
+        let project: String
+        let conversation: String
+    }
+
+    /// A held prompt that ended, kept for the replay after a `hello`.
+    struct EndedPrompt {
+        let sendId: String
+        let project: String
+        let conversation: String
+        let state: String
+
+        init(held: HeldPrompt, state: String) {
+            sendId = held.sendId
+            project = held.project
+            conversation = held.conversation
+            self.state = state
+        }
+    }
+
     private struct PendingPairing {
         let connection: MockConnection
         let device: RegisteredDevice
@@ -66,6 +88,13 @@ final class MockDesktop: @unchecked Sendable {
     var usedProofs: Set<String> = []
     var ticketRefusal: Int?
     var subscriptionCounter = 0
+    /// `sessions.send` answers `held: true` with a `sendId` while this is set (and a signed proof
+    /// comes with it). Set it through ``holdSends(_:)``.
+    var holdsSends = false
+    /// Held prompts by `clientId`, so a retry with the same key gets the same `sendId`.
+    var heldByClientId: [String: HeldPrompt] = [:]
+    /// How each held prompt ended; the desktop keeps these and replays them after a `hello`.
+    var endedSends: [EndedPrompt] = []
     private var boundPort: UInt16 = 0
 
     init() throws {
@@ -159,6 +188,38 @@ final class MockDesktop: @unchecked Sendable {
             if closing == .revoked || closing == .killSwitch { ticketRefusal = 403 }
             connections.values.forEach { $0.close(closing) }
         }
+    }
+
+    /// Turns on the held-prompt scenario: `sessions.send` answers `held: true` and a `sendId`.
+    func holdSends(_ enabled: Bool = true) {
+        queue.async { [self] in holdsSends = enabled }
+    }
+
+    /// The held prompt with `clientId` ends (`sent`, `denied`, `expired` or `failed`): the desktop
+    /// remembers it and sends `send_state` to every open socket that named the capability.
+    func endHeld(clientId: String, state: String) {
+        queue.async { [self] in
+            guard let held = heldByClientId[clientId],
+                !endedSends.contains(where: { $0.sendId == held.sendId })
+            else { return }
+            let ended = EndedPrompt(held: held, state: state)
+            endedSends.append(ended)
+            connections.values.filter(\.namesSendState).forEach {
+                $0.event("send_state", Self.sendStateData(ended))
+            }
+        }
+    }
+
+    /// The same ended prompts again, oldest first, as the desktop does right after a `hello`.
+    func replayEnded(on connection: MockConnection) {
+        for item in endedSends { connection.event("send_state", Self.sendStateData(item)) }
+    }
+
+    static func sendStateData(_ item: EndedPrompt) -> JSONValue {
+        .object([
+            "sendId": .string(item.sendId), "project": .string(item.project),
+            "conversation": .string(item.conversation), "state": .string(item.state),
+        ])
     }
 
     /// Makes `POST /v1/ticket` answer with this status (401 or 403) until set back to nil.

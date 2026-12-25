@@ -77,10 +77,11 @@ func stateEvent(_ state: String) -> String {
 
 func transcriptEvent(_ json: String) -> TranscriptEvent { decoded(TranscriptEvent.self, json) }
 
-func sendResult(held: Bool = false) -> SessionsSendResult {
-    decoded(
+func sendResult(held: Bool = false, sendId: String? = nil) -> SessionsSendResult {
+    let id = sendId.map { #","sendId":"\#($0)""# } ?? ""
+    return decoded(
         SessionsSendResult.self,
-        #"{"engine":{"state":"running","queued":0,"paused":false},"held":\#(held)}"#)
+        #"{"engine":{"state":"running","queued":0,"paused":false},"held":\#(held)\#(id)}"#)
 }
 
 func listResult(_ items: [SessionItem], next: String? = nil) -> SessionsListResult {
@@ -125,6 +126,9 @@ final class FakeSessionsBackend: SessionsBackend, Sendable {
         var queued: [QueuedSend] = []
         var settled: [SettledSend] = []
         var forgotten: [String] = []
+        var heldRecords: [HeldSendRecord] = []
+        var recordedHeld: [String] = []
+        var forgottenHeld: [String] = []
         var earlierResults: [Result<SessionsEarlierResult, any Error>] = []
         var earlierCalls: [SessionsEarlierParams] = []
         var unsubscribed: [String] = []
@@ -305,6 +309,44 @@ final class FakeSessionsBackend: SessionsBackend, Sendable {
             $0.settled.removeAll { $0.clientId == clientId }
         }
     }
+
+    func heldSends(conversation: String) async -> [HeldSendRecord] {
+        state.withLock { $0.heldRecords.filter { $0.conversation == conversation } }
+    }
+
+    /// Like the client: a record is made once, and an end that came first is applied to it.
+    func recordHeld(sendId: String, params: SessionsSendParams) async {
+        state.withLock {
+            $0.recordedHeld.append(sendId)
+            guard !$0.heldRecords.contains(where: { $0.sendId == sendId }) else { return }
+            $0.heldRecords.append(
+                HeldSendRecord(
+                    sendId: sendId, clientId: params.clientId, project: params.project,
+                    conversation: params.conversation, text: params.text, since: fixedNow))
+        }
+    }
+
+    func forgetHeld(clientId: String) async {
+        state.withLock {
+            $0.forgottenHeld.append(clientId)
+            $0.heldRecords.removeAll { $0.clientId == clientId }
+        }
+    }
+
+    /// The Mac's ledger gets an end (first one wins, like the client's) and the model is told.
+    func end(sendId: String, _ end: HeldSendRecord.End) {
+        state.withLock {
+            guard let index = $0.heldRecords.firstIndex(where: { $0.sendId == sendId }),
+                $0.heldRecords[index].end == nil
+            else { return }
+            $0.heldRecords[index].end = end
+        }
+        emit(.sendEnded)
+    }
+
+    func setHeld(_ records: [HeldSendRecord]) { state.withLock { $0.heldRecords = records } }
+    var recordedHeldIds: [String] { state.withLock { $0.recordedHeld } }
+    var forgottenHeldClientIds: [String] { state.withLock { $0.forgottenHeld } }
 }
 
 // swiftlint:enable opening_brace

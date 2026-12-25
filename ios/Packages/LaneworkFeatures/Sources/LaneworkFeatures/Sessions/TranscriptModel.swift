@@ -48,12 +48,14 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
     private let desktopId: String
     let backend: any SessionsBackend
     private let cache: any SessionsCaching
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     private var subscription: String?
     private var buffering = false
     private var buffered: [TranscriptUpdate] = []
     private var restoringDraft = false
     var stopClientId: String?
+    /// Held prompts whose text already went back to the draft: a repeated event gives it back once.
+    var returnedSends: Set<String> = []
     /// Cache writes run in order, one after the other.
     private var writes: Task<Void, Never>?
     /// Counts subscribe calls: a reply that comes back after a newer call started is stale.
@@ -144,6 +146,7 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
                 ))
         }
         await restoreSettled()
+        await syncHeld()
         reconcileOutgoing()
     }
 
@@ -180,6 +183,9 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
             if let index = outgoing.firstIndex(where: { $0.clientId == clientId && $0.phase == .queued }) {
                 outgoing[index].phase = held ? .held : .sent
             }
+            if held { await syncHeld() }
+        case .sendEnded:
+            await syncHeld()
         case .outboxRejected(let clientId, let code):
             guard let index = outgoing.firstIndex(where: { $0.clientId == clientId }) else { return }
             outgoing[index].phase = .failed(Self.refusalText(code: code))

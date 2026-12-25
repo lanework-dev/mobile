@@ -13,9 +13,11 @@ enum MockFixtures {
     static let editableConversation = "0d9c7b6a-5e4f-4a3b-9c2d-1e0f9a8b7c6d"
 
     /// What this mock names in `hello`. It leaves out `permissions.answer`, `assistant` and
-    /// `board.read`: those methods are not simulated.
+    /// `board.read`: those methods are not simulated. `sessions.send` is simulated only for held prompts
+    /// (see ``MockDesktop/holdSends(_:)``).
     static let capabilities = [
-        "core", "sessions.read", "sessions.send", "sessions.stop", "needs", "device.revoke",
+        "core", "sessions.read", "sessions.send", "sessions.send_state", "sessions.stop", "needs",
+        "device.revoke",
     ]
 
     /// The fixture folders in the test bundle (see `LaneworkUITests` in `ios/project.yml`).

@@ -251,7 +251,8 @@ public actor LaneworkStore {
 
     // MARK: Wipe
 
-    /// Deletes everything stored for a desktop: items, events, cursors, epoch, drafts, stamps, outbox.
+    /// Deletes everything stored for a desktop: items, events, cursors, epoch, drafts, stamps, outbox and
+    /// held sends.
     /// Call it on unpair. Then folds the write-ahead log and rewrites the file, so the deleted rows
     /// do not linger in free pages or WAL frames.
     public func wipe(desktopId: String) throws {
@@ -262,6 +263,8 @@ public actor LaneworkStore {
         try modelContext.delete(model: CachedDraft.self, where: #Predicate { $0.desktopId == desktopId })
         try modelContext.delete(model: CachedFreshness.self, where: #Predicate { $0.desktopId == desktopId })
         try modelContext.delete(model: CachedOutbox.self, where: #Predicate { $0.desktopId == desktopId })
+        try modelContext.delete(
+            model: CachedHeldLedger.self, where: #Predicate { $0.desktopId == desktopId })
         try modelContext.save()
         if let configuration = modelContainer.configurations.first, !configuration.isStoredInMemoryOnly {
             StoreFiles.compact(configuration.url)

@@ -153,9 +153,25 @@ final class CachedOutbox {
     }
 }
 
+/// The held-send ledger of one desktop (contracts 0.15.0), as one JSON blob the transport writes and
+/// reads. One row per desktop; it lives in the same store file as the outbox, so it has the same file
+/// protection and is left out of backups the same way.
+@Model
+final class CachedHeldLedger {
+    @Attribute(.unique) var desktopId: String
+    var payload: Data
+    var updatedAt: Date
+
+    init(desktopId: String, payload: Data, updatedAt: Date) {
+        self.desktopId = desktopId
+        self.payload = payload
+        self.updatedAt = updatedAt
+    }
+}
+
 enum StoreSchema {
     static let models: [any PersistentModel.Type] = [
         CachedItem.self, CachedEvent.self, CachedCursor.self, CachedDesktop.self, CachedDraft.self,
-        CachedFreshness.self, CachedOutbox.self,
+        CachedFreshness.self, CachedOutbox.self, CachedHeldLedger.self,
     ]
 }

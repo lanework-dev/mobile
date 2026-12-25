@@ -134,6 +134,9 @@
         }
         func settledSends(conversation: String) async -> [SettledSend] { [] }
         func forgetSettled(clientId: String) async {}
+        func heldSends(conversation: String) async -> [HeldSendRecord] { [] }
+        func recordHeld(sendId: String, params: SessionsSendParams) async {}
+        func forgetHeld(clientId: String) async {}
 
         private func encode(_ value: some Encodable) -> String {
             String(bytes: (try? JSONEncoder().encode(value)) ?? Data(), encoding: .utf8) ?? "null"
@@ -208,6 +211,9 @@
                     dismiss: {})
                 OutgoingRow(
                     message: message("Held for approval", .held), showStatus: true, retry: {}, dismiss: {})
+                OutgoingRow(
+                    message: message("Held, then the Mac restarted", .unknown), showStatus: true,
+                    retry: {}, dismiss: {})
                 OutgoingRow(
                     message: message("Sent, waiting for the Mac", .sent), showStatus: true, retry: {},
                     dismiss: {})

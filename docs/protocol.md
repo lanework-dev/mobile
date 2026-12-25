@@ -1,6 +1,6 @@
 # Protocol
 
-Status: **mirrors `github.com/lanework-dev/contracts`, tag `v0.12.0`** (`src/mobile/`, `@lanework/contracts` 0.12.0). The contracts are the source of truth; the Swift models in `ios/Packages/LaneworkProtocol` follow them, never the other way round. Golden JSON fixtures live in the contracts under `fixtures/mobile/`; the package tests carry a copy (`Tests/LaneworkProtocolTests/Fixtures`). Re-copy them when the contracts change.
+Status: **mirrors `github.com/lanework-dev/contracts`, tag `v0.15.0`** (`src/mobile/`, `@lanework/contracts` 0.15.0). The contracts are the source of truth; the Swift models in `ios/Packages/LaneworkProtocol` follow them, never the other way round. Golden JSON fixtures live in the contracts under `fixtures/mobile/`; the package tests carry a copy (`Tests/LaneworkProtocolTests/Fixtures`). Re-copy them when the contracts change.
 
 An earlier draft of this file (from the desktop gateway plan) differed from the contracts. Where they disagree the contracts win; the differences are listed at the end.
 
@@ -10,7 +10,7 @@ How the phone pairs and signs is in [pairing-and-auth.md](pairing-and-auth.md). 
 
 | Contracts file | Swift file | Holds |
 | --- | --- | --- |
-| [`protocol.ts`](https://github.com/lanework-dev/contracts/blob/v0.12.0/src/mobile/protocol.ts) | `Envelope.swift`, `Hello.swift` | frames, error codes, `Hello`, `HelloResult`, capabilities |
+| [`protocol.ts`](https://github.com/lanework-dev/contracts/blob/v0.15.0/src/mobile/protocol.ts) | `Envelope.swift`, `Hello.swift` | frames, error codes, `Hello`, `HelloResult`, capabilities |
 | `device.ts` (`Scope`, `DeviceView`) | `Constants.swift`, `Hello.swift` | scopes, the device record |
 | `sessions.ts` | `Sessions.swift` | projects, session rows, engine state |
 | `transcript.ts` | `Transcript.swift` | snapshot, turns, events, cursor rules (`ConversationCursor`) |
@@ -58,7 +58,7 @@ Capabilities are named both ways in `hello`. The desktop's list (`HelloResult.ca
 
 Approvals stay live like this: `permission` adds a card, `permission_done` removes one (a note says when the Mac answered it), `needs` makes the phone read `needs.list` again, and every reconnect and every return to the foreground does the same.
 
-## Assistant in v0.12.0
+## Assistant in v0.15.0
 
 The contracts provide `Capability.assistant` (`"assistant"`), `Scope.assistantChat` (`"assistant:chat"`), and `assistant.open` (`{ clientId, project }` -> `{ conversation }`, returning `gone` when the Assistant has never been opened on the Mac). Once opened, `conversation` is an ordinary conversation id used with `sessions.subscribe`, `sessions.send`, `sessions.stop`, and `sessions.earlier`.
 
@@ -66,4 +66,8 @@ The contracts provide `Capability.assistant` (`"assistant"`), `Scope.assistantCh
 
 `assistant.clear` and `assistant.wrapup` (both `{ clientId, project }`, scope `assistant:chat`, one capability each, signed, never queued) back the composer's `/clear` and `/wrap up`. Clear answers `{ conversation, previous }`. Wrap up answers `{ state: "running" }` first; the end is the `assistant_wrapped` event (sent once, to the asking device, only when the phone names `assistant.wrapup` in `hello`) or, on a retry with the same `clientId`, `{ state: "done", conversation, previous, summary }`. The phone keeps the key until a final answer, replays it on reconnect, and shows the handoff above the new conversation. A wrap-up that ended without a handoff replays its error and keeps the old conversation. New error code `busy` (the Assistant is answering): a short message, no retry loop. `rate_limited` means 3 clears or wrap-ups per hour. The desktop does not make the old conversation read only; the phone shows only the current one and freezes it while a command runs.
 
-What is not in `v0.12.0`: there is no project-less desktop-wide Assistant method and `SessionItem` carries no `assistant` kind/flag, so the phone resolves the conversation per project from `projects.list` (and caches the resolved `(project, conversation)` per `desktopId`).
+`sessions.send_state` (capability, 0.15.0). The phone names it in `hello`. When the Mac holds a prompt for approval, `sessions.send` answers `held: true` and a `sendId`; the event `send_state` (`sendId`, `project`, `conversation`, `state`) says how it ended: `sent`, `denied`, `expired` or `failed`. The phone keeps a held message as "Waiting for your Mac" until then, matches by `sendId`, applies the first event and ignores repeats. On `denied`, `expired` and `failed` the text goes back to that conversation's draft (before any text already there) with a short reason, and the bubble goes. Sending again makes a new `clientId`, and a retry of a failed message older than ten minutes gets a new one too. An event for a `sendId` the phone does not know yet (the answer was lost) waits in the ledger until the retry names it. The desktop replays the ended prompts of the last 24 hours after every `hello`. After a new `epoch`, or 24 hours, an open message reads "Not sure it was sent", never sent, and only Remove is offered. A desktop without the capability sends no `sendId`: the bubble stays "Waiting for your Mac" as before. The ledger (records with their end, the ends that wait for a `sendId`, and the desktop `epoch` it belongs to) is saved in the same store as the outbox (`CachedHeldLedger`, one row per desktop, same file protection and backup rules) and loaded before the first `hello` of a launch, so a replayed `send_state` meets its record and a new `epoch` turns open records into unknown. After a restart an open message shows "Waiting for your Mac" again. Twenty-four hours count from `since`, across restarts. A record is removed once its end was shown; the text goes to the draft and the draft is written before the record is forgotten, so a crash in between shows the text again (never twice in the draft) and never loses it. Unpairing or removing a desktop clears its records (`clearOutbox`, `wipe(desktopId:)`); another desktop's stay. A missing or unreadable file is an empty ledger. The held bubbles themselves are rebuilt from the ledger.
+
+Contracts 0.13.0 and 0.14.0 changed nothing under `src/mobile/` (board and control tools, `redact`); only 0.15.0 touched the mobile contract.
+
+What is not in `v0.15.0`: there is no project-less desktop-wide Assistant method and `SessionItem` carries no `assistant` kind/flag, so the phone resolves the conversation per project from `projects.list` (and caches the resolved `(project, conversation)` per `desktopId`).

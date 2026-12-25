@@ -210,6 +210,9 @@ public struct SessionsSendResult: Codable, Hashable, Sendable {
     public var engine: EngineStateView
     /// The prompt is held, not sent yet.
     public var held: Bool
+    /// Names the held prompt: the `send_state` event carries it (0.15.0). Present only when `held`
+    /// is true and the phone named `sessions.send_state`; nil otherwise, and no event follows.
+    public var sendId: String?
 }
 
 /// `sessions.stop`'s params.

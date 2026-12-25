@@ -186,6 +186,13 @@ final class FakeDesktopClient: DesktopClient, Sendable {
     func forgetSettled(clientId: String) async {
         await sessionsBackend.forgetSettled(clientId: clientId)
     }
+    func heldSends(conversation: String) async -> [HeldSendRecord] {
+        await sessionsBackend.heldSends(conversation: conversation)
+    }
+    func recordHeld(sendId: String, params: SessionsSendParams) async {
+        await sessionsBackend.recordHeld(sendId: sendId, params: params)
+    }
+    func forgetHeld(clientId: String) async { await sessionsBackend.forgetHeld(clientId: clientId) }
 
     // ApprovalsBackend
     func approvalEvents() async -> AsyncStream<ApprovalEvent> { await approvalsBackend.approvalEvents() }

@@ -88,6 +88,55 @@ public struct AssistantWrappedEvent: Codable, Hashable, Sendable {
     public var error: ErrorBody?
 }
 
+/// How a held prompt ended (`SEND_STATES`). A state is final.
+public enum SendState: WireEnum {
+    /// Allowed on the Mac and handed to the session.
+    case sent
+    /// Refused on the Mac. The agent never got it.
+    case denied
+    /// Nobody answered on the Mac in time. The agent never got it.
+    case expired
+    /// It could not be sent after all.
+    case failed
+    /// A state this build does not know.
+    case unknown(String)
+
+    /// Every known state.
+    public static var known: [SendState] { [.sent, .denied, .expired, .failed] }
+
+    /// The state as it travels.
+    public var wire: String {
+        switch self {
+        case .sent: "sent"
+        case .denied: "denied"
+        case .expired: "expired"
+        case .failed: "failed"
+        case .unknown(let raw): raw
+        }
+    }
+}
+
+/// A held prompt ended (`send_state`), sent to the device that sent it, on no subscription. It never
+/// carries the text. The same event may come again after a reconnect: the first one wins.
+public struct SendStateEvent: Codable, Hashable, Sendable {
+    /// The `sendId` of the `sessions.send` answer.
+    public var sendId: String
+    /// Project id.
+    public var project: String
+    /// Conversation id.
+    public var conversation: String
+    /// How it ended.
+    public var state: SendState
+
+    /// Creates an event.
+    public init(sendId: String, project: String, conversation: String, state: SendState) {
+        self.sendId = sendId
+        self.project = project
+        self.conversation = conversation
+        self.state = state
+    }
+}
+
 /// A typed view of an ``EventFrame``.
 public enum MobileEvent: Sendable, Hashable {
     /// `transcript`, with the frame's subscription and cursor.
@@ -104,6 +153,8 @@ public enum MobileEvent: Sendable, Hashable {
     case closing(ClosingEvent)
     /// `assistant_wrapped`.
     case assistantWrapped(AssistantWrappedEvent)
+    /// `send_state`.
+    case sendState(SendStateEvent)
     /// An event name this build does not know: ignore it.
     case unknown(name: String)
 
@@ -118,6 +169,7 @@ public enum MobileEvent: Sendable, Hashable {
         case "endpoint_changed": self = .endpointChanged(try frame.data.decoded())
         case "closing": self = .closing(try frame.data.decoded())
         case "assistant_wrapped": self = .assistantWrapped(try frame.data.decoded())
+        case "send_state": self = .sendState(try frame.data.decoded())
         default: self = .unknown(name: frame.event)
         }
     }

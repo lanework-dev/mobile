@@ -8,6 +8,8 @@ public enum Capability {
     public static let sessionsRead = "sessions.read"
     /// Send a prompt.
     public static let sessionsSend = "sessions.send"
+    /// Send state: `send_state` tells how a held prompt ended (0.15.0). Older desktops do not list it.
+    public static let sessionsSendState = "sessions.send_state"
     /// Stop a turn.
     public static let sessionsStop = "sessions.stop"
     /// Answer a permission or question card.
@@ -30,11 +32,11 @@ public enum Capability {
     /// What this phone names in `hello`. The desktop sends an event only when the phone named its
     /// capability (`MOBILE_EVENTS` in the contracts): `transcript` needs `sessions.read`, and
     /// `permission`, `permission_done` and `needs` need `needs`, and `assistant_wrapped` needs
-    /// `assistant.wrapup`. Name only what the app uses:
+    /// `assistant.wrapup`, `send_state` needs `sessions.send_state`. Name only what the app uses:
     /// `board.read` stays out until the phone has a board screen (least privilege).
     public static let phone: [String] = [
         core, sessionsRead, sessionsSend, sessionsStop, permissionsAnswer, needs,
-        assistantWrapup,
+        assistantWrapup, sessionsSendState,
     ]
 
     /// Whether `capabilities` names `capability`. Unknown names are not errors.

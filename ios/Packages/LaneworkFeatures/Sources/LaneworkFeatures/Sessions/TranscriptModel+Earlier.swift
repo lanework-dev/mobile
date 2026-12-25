@@ -45,7 +45,12 @@ extension TranscriptModel {
         guard !clientIds.isEmpty else { return }
         let backend = backend
         let ids = Array(clientIds)
-        Task { for id in ids { await backend.forgetSettled(clientId: id) } }
+        Task {
+            for id in ids {
+                await backend.forgetSettled(clientId: id)
+                await backend.forgetHeld(clientId: id)
+            }
+        }
     }
 
     static func refusalText(code: String) -> String {

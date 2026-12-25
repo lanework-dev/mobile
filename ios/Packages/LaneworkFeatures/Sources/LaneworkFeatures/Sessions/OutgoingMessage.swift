@@ -12,6 +12,9 @@ public struct OutgoingMessage: Equatable, Identifiable, Sendable {
         case held
         /// The Mac accepted it. It shows as a turn as soon as the Mac says so.
         case sent
+        /// It was held and the phone cannot tell how it ended: the Mac started again, or a day passed.
+        /// Never shown as sent. Only Remove is offered: sending it again could send it twice.
+        case unknown
         /// Nothing was sent, or the Mac refused it. `Retry` reuses the same `clientId`.
         case failed(String)
     }
@@ -22,6 +25,11 @@ public struct OutgoingMessage: Equatable, Identifiable, Sendable {
     /// The user turns that existed before this was sent, so an older identical message is never
     /// taken for its echo. Nil until a snapshot says (the phone had no copy of the transcript).
     var knownTurns: Set<String>?
+    /// Names the held prompt (`sendId` of the answer); the `send_state` event carries it.
+    var sendId: String?
+    /// When the phone made it. A retry of a message older than the Mac's ten minute memory of a
+    /// `clientId` gets a new one: the Mac would hold the prompt a second time. Nil when not known.
+    var createdAt: Date?
     public var id: String { clientId }
 
     var isFailed: Bool {
@@ -34,6 +42,7 @@ public struct OutgoingMessage: Equatable, Identifiable, Sendable {
         case .sending: "Sending"
         case .queued: "Queued"
         case .held: "Waiting for your Mac"
+        case .unknown: "Not sure it was sent"
         case .sent: "Sent"
         case .failed: "Failed. Tap to retry"
         }

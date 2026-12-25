@@ -48,7 +48,7 @@ enum ChatLayout {
         }
         for (index, message) in outgoing.enumerated() {
             // One status under the last message of the run; a failed one always says so.
-            let showStatus = index == outgoing.count - 1 || message.isFailed
+            let showStatus = index == outgoing.count - 1 || message.isFailed || message.phase == .unknown
             rows.append(
                 ChatRow(
                     id: "o-" + message.clientId, kind: .outgoing(message, showStatus: showStatus),
@@ -343,17 +343,20 @@ struct OutgoingRow: View {
             HStack(spacing: Space.s) {
                 if message.isFailed {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tone.critical.color)
+                } else if message.phase == .unknown {
+                    Image(systemName: "questionmark.circle.fill").foregroundStyle(Palette.secondaryText)
                 }
                 MyBubble(text: message.text)
                     .opacity(message.phase == .sent ? 1 : 0.7)
             }
             .accessibilityElement(children: .combine)
+            .accessibilityValue(message.statusText)
             .accessibilityHint(message.isFailed ? "Double tap to retry" : "")
             .contentShape(Rectangle())
             .onTapGesture { if message.isFailed { retry() } }
             .contextMenu {
                 if message.isFailed { Button("Retry", systemImage: "arrow.clockwise", action: retry) }
-                if message.isFailed || message.phase == .held {
+                if message.isFailed || message.phase == .held || message.phase == .unknown {
                     Button("Remove", systemImage: "trash", role: .destructive, action: dismiss)
                 }
             }

@@ -7,13 +7,19 @@ import Testing
 
 @MainActor
 struct TranscriptRig {
-    let backend = FakeSessionsBackend()
-    let cache = FakeSessionsCache()
+    let backend: FakeSessionsBackend
+    let cache: FakeSessionsCache
     let model: TranscriptModel
 
-    init(_ item: SessionItem = session("c1", status: "idle")) {
-        model = TranscriptModel(
-            row: row(item), desktopId: "d1", backend: backend, cache: cache, now: { fixedNow })
+    /// A new screen over a backend and cache that may already exist: a second visit.
+    init(
+        _ item: SessionItem = session("c1", status: "idle"),
+        backend: FakeSessionsBackend = FakeSessionsBackend(), cache: FakeSessionsCache = FakeSessionsCache(),
+        now: @escaping @Sendable () -> Date = { fixedNow }
+    ) {
+        self.backend = backend
+        self.cache = cache
+        model = TranscriptModel(row: row(item), desktopId: "d1", backend: backend, cache: cache, now: now)
     }
 
     /// Runs the model and brings the link up.

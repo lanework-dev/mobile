@@ -9,6 +9,7 @@ extension LaneworkClient {
     func run() async {
         var attempt = 0
         await restoreOutbox()
+        await restoreHeld()
         while !Task.isCancelled {
             setState(.connecting)
             let outcome = await connectAndServe()
@@ -192,6 +193,8 @@ extension LaneworkClient {
             method: .hello, params: params, clientId: clientId, timeout: configuration.requestTimeout)
         let result = try response.result(for: Hello.self)
         desktopCapabilities = result.capabilities
+        await restoreHeld()
+        if heldLedger.observe(epoch: result.epoch) { heldChanged() } else { scheduleHeldSave() }
         let change: EpochChange?
         do {
             change = try await epochs.observeEpoch(

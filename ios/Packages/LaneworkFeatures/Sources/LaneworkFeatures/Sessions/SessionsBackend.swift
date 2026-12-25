@@ -72,6 +72,12 @@ public protocol SessionsBackend: Sendable {
     /// Queued prompts the Mac answered since launch with a hold or a refusal, for this conversation.
     func settledSends(conversation: String) async -> [SettledSend]
     func forgetSettled(clientId: String) async
+    /// Held prompts of this conversation and how they ended (`send_state`, contracts 0.15.0).
+    func heldSends(conversation: String) async -> [HeldSendRecord]
+    /// Notes a held prompt the answer named with a `sendId`.
+    func recordHeld(sendId: String, params: SessionsSendParams) async
+    /// Drops the record once the person has seen how it ended.
+    func forgetHeld(clientId: String) async
 }
 
 extension LaneworkClient: SessionsBackend {

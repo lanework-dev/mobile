@@ -12,6 +12,32 @@ public protocol OutboxPersisting: Sendable {
     func wipe() async throws
 }
 
+/// Where the held-send ledger of one desktop is kept between launches (the store that keeps the outbox).
+public protocol HeldSendPersisting: Sendable {
+    func load() async throws -> Data?
+    func save(_ payload: Data) async throws
+    func wipe() async throws
+}
+
+/// The held-send ledger of one desktop in `LaneworkStore`.
+public struct StoreHeldSends: HeldSendPersisting {
+    private let store: LaneworkStore
+    private let desktopId: String
+
+    public init(store: LaneworkStore, desktopId: String) {
+        self.store = store
+        self.desktopId = desktopId
+    }
+
+    public func load() async throws -> Data? { try await store.heldLedger(desktopId: desktopId) }
+
+    public func save(_ payload: Data) async throws {
+        try await store.saveHeldLedger(desktopId: desktopId, payload: payload, at: Date())
+    }
+
+    public func wipe() async throws { try await store.wipeHeldLedger(desktopId: desktopId) }
+}
+
 /// The outbox of one desktop in `LaneworkStore`.
 public struct StoreOutbox: OutboxPersisting {
     private let store: LaneworkStore

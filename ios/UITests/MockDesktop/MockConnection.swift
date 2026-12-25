@@ -11,6 +11,8 @@ final class MockConnection: @unchecked Sendable {
     private(set) var isSocket = false
     private var finished = false
     /// Whether `hello` was answered on this socket.
+    /// The phone named `sessions.send_state` in its `hello`: only then does the desktop send the event.
+    var namesSendState = false
     var saidHello = false
 
     init(connection: NWConnection, desktop: MockDesktop) {
@@ -104,6 +106,11 @@ final class MockConnection: @unchecked Sendable {
         guard isSocket, let data = try? JSONEncoder().encode(envelope) else { return }
         connection.send(
             content: WebSocketFrame.text(String(bytes: data, encoding: .utf8) ?? ""), completion: .idempotent)
+    }
+
+    /// An event on no subscription (`send_state`).
+    func event(_ name: String, _ data: JSONValue) {
+        send(.event(EventFrame(event: name, data: data)))
     }
 
     func succeed(_ id: String, _ result: JSONValue) {

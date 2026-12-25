@@ -40,6 +40,9 @@ public enum TransportNotice: Equatable, Sendable {
     /// The desktop answered an outbox command. `held` is true when a `sessions.send` is held for
     /// approval on the Mac: it is not sent yet. A result without the flag counts as not held.
     case outboxDelivered(clientId: String, held: Bool = false)
+    /// A held prompt was recorded, ended or lost to a new desktop run: read
+    /// ``LaneworkClient/heldSends(conversation:)``.
+    case sendEnded
     /// The desktop refused an outbox command for good; it left the queue.
     case outboxRejected(clientId: String, code: String)
 }

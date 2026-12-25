@@ -69,6 +69,11 @@ public actor LaneworkClient {
     var pending: [String: Pending] = [:]
     var outbox: [OutboxItem] = []
     var settled: [SettledOutboxItem] = []
+    /// Held prompts and how they ended (contracts 0.15.0).
+    var heldLedger = HeldSendLedger()
+    let heldPersistence: (any HeldSendPersisting)?
+    var heldRestore: Task<Void, Never>?
+    var heldSave: Task<Void, Never>?
     var restoreTask: Task<Void, Never>?
     var requestCounter = 0
     var port: UInt16
@@ -88,10 +93,12 @@ public actor LaneworkClient {
         configuration: TransportConfiguration, connector: any SocketConnector, tickets: any TicketService,
         authorizer: @escaping TicketAuthorizer, signer: CommandSigner? = nil,
         epochs: any EpochObserving, persistence: (any OutboxPersisting)? = nil,
+        heldPersistence: (any HeldSendPersisting)? = nil,
         clock: any TransportClock = SystemTransportClock(), launchSigner: LaunchSigner? = nil
     ) {
         self.launchSigner = launchSigner
         self.persistence = persistence
+        self.heldPersistence = heldPersistence
         self.configuration = configuration
         self.connector = connector
         self.tickets = tickets
@@ -114,6 +121,7 @@ public actor LaneworkClient {
             authorizer: { try await launchSigner.ticketAuthorization() }, signer: commandSigner,
             epochs: store,
             persistence: StoreOutbox(store: store, desktopId: configuration.desktopId),
+            heldPersistence: StoreHeldSends(store: store, desktopId: configuration.desktopId),
             launchSigner: launchSigner)
     }
 
@@ -139,6 +147,71 @@ public actor LaneworkClient {
 
     /// Held or refused outbox commands answered since launch, oldest first. See ``SettledOutboxItem``.
     public var settledOutbox: [SettledOutboxItem] { settled }
+
+    /// Held prompts of one conversation, oldest first, with how each ended when it did. An open one
+    /// older than 24 hours reads as `unknown` (see ``HeldSendRecord/End``).
+    public func heldSends(conversation: String) async -> [HeldSendRecord] {
+        await restoreHeld()
+        if heldLedger.expireOld(at: clock.now()) { heldChanged() }
+        return heldLedger.records.filter { $0.conversation == conversation }
+    }
+
+    /// Notes a held prompt the answer of `sessions.send` named (`sendId`).
+    public func recordHeld(sendId: String, params: SessionsSendParams) async {
+        await restoreHeld()
+        if heldLedger.record(sendId: sendId, params: params, at: clock.now()) { heldChanged() }
+    }
+
+    /// The person has seen how it ended (or removed it): drop the record, here and on disk.
+    public func forgetHeld(clientId: String) async {
+        await restoreHeld()
+        heldLedger.forget(clientId: clientId)
+        scheduleHeldSave()
+    }
+
+    /// Loads the ledger saved by an earlier launch, once. The supervisor does this before its first
+    /// hello, so a replayed `send_state` meets its record. A missing or unreadable file is an empty ledger.
+    public func restoreHeld() async {
+        guard let heldPersistence else { return }
+        if heldRestore == nil {
+            heldRestore = Task {
+                let data = try? await heldPersistence.load()
+                await self.mergeSavedHeld(data)
+            }
+        }
+        await heldRestore?.value
+    }
+
+    private func mergeSavedHeld(_ data: Data?) {
+        heldLedger.merge(HeldSendLedger(saved: data))
+        _ = heldLedger.expireOld(at: clock.now())
+    }
+
+    /// A record was made, ended or lost to a new run: tell the screens and keep it on disk.
+    func heldChanged() {
+        noticeStream.yield(.sendEnded)
+        scheduleHeldSave()
+    }
+
+    /// Writes the ledger after the earlier writes, in order.
+    func scheduleHeldSave() {
+        guard let heldPersistence, let data = try? JSONEncoder().encode(heldLedger.snapshot) else { return }
+        let previous = heldSave
+        heldSave = Task {
+            await previous?.value
+            try? await heldPersistence.save(data)
+        }
+    }
+
+    /// Forgets every held prompt, here and on disk. Call it when the phone is unpaired.
+    public func clearHeld() async {
+        heldLedger = HeldSendLedger()
+        heldRestore = Task {}
+        let previous = heldSave
+        heldSave = nil
+        await previous?.value
+        try? await heldPersistence?.wipe()
+    }
 
     /// Forgets one settled command once the person has seen it (or its turn arrived).
     public func forgetSettled(clientId: String) { settled.removeAll { $0.clientId == clientId } }

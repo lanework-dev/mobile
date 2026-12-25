@@ -12,7 +12,8 @@ extension TranscriptModel {
         guard canSend else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let message = OutgoingMessage(
-            clientId: MobileID.make(), text: text, phase: .sending, knownTurns: knownUserTurns())
+            clientId: MobileID.make(), text: text, phase: .sending, knownTurns: knownUserTurns(),
+            createdAt: now())
         outgoing.append(message)
         notice = nil
         clearDraft()
@@ -24,10 +25,17 @@ extension TranscriptModel {
         guard !isSending, let index = outgoing.firstIndex(where: { $0.clientId == message.clientId }),
             outgoing[index].isFailed
         else { return }
-        outgoing[index].phase = .sending
         notice = nil
         forgetSettled([message.clientId])
-        await deliver(message.clientId)
+        var clientId = message.clientId
+        // The Mac forgets a `clientId` after ten minutes and would hold the prompt a second time.
+        if message.createdAt.map({ now().timeIntervalSince($0) >= Self.idempotencyWindow }) != false {
+            clientId = MobileID.make()
+        }
+        outgoing[index] = OutgoingMessage(
+            clientId: clientId, text: message.text, phase: .sending, knownTurns: message.knownTurns,
+            createdAt: clientId == message.clientId ? message.createdAt : now())
+        await deliver(clientId)
     }
 
     private func setPhase(_ phase: OutgoingMessage.Phase, of clientId: String) {
@@ -47,6 +55,10 @@ extension TranscriptModel {
             let result = try await backend.send(params)
             state.apply(event: .state(result.engine))
             setPhase(result.held ? .held : .sent, of: clientId)
+            if result.held, let sendId = result.sendId {
+                await backend.recordHeld(sendId: sendId, params: params)
+                await syncHeld()
+            }
         } catch let error as TransportError where Self.canWait(error) {
             do {
                 try await backend.enqueueSend(params)
@@ -85,13 +97,16 @@ extension TranscriptModel {
     public func dismiss(_ message: OutgoingMessage) {
         guard let index = outgoing.firstIndex(where: { $0.clientId == message.clientId }) else { return }
         switch outgoing[index].phase {
-        case .held, .failed:
+        case .held, .failed, .unknown:
             forgetSettled([outgoing[index].clientId])
             outgoing.remove(at: index)
         default:
             break
         }
     }
+
+    /// The Mac forgets a `clientId` after this long (contracts: ten minutes).
+    static let idempotencyWindow: TimeInterval = 600
 
     private func clearDraft() {
         draft = ""

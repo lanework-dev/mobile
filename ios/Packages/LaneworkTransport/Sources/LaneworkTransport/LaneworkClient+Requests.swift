@@ -33,20 +33,27 @@ extension LaneworkClient {
             complete(frame.id, .success(frame))
         case .event(let frame):
             guard let event = try? MobileEvent(frame) else { return }
-            switch event {
-            case .closing(let closing):
-                closingReason = closing.reason
-            case .endpointChanged(let changed):
-                if let newPort = UInt16(exactly: changed.port), newPort > 0 {
-                    port = newPort
-                    lastGood = nil
-                    noticeStream.yield(.endpointChanged(port: newPort))
-                }
-            default:
-                break
-            }
+            note(event)
             eventStream.yield(event)
         case .request, .unknown:
+            break
+        }
+    }
+
+    /// What the client itself keeps from an event, before it goes on to the listeners.
+    private func note(_ event: MobileEvent) {
+        switch event {
+        case .closing(let closing):
+            closingReason = closing.reason
+        case .sendState(let ended):
+            if heldLedger.apply(ended, at: clock.now()) { heldChanged() }
+        case .endpointChanged(let changed):
+            if let newPort = UInt16(exactly: changed.port), newPort > 0 {
+                port = newPort
+                lastGood = nil
+                noticeStream.yield(.endpointChanged(port: newPort))
+            }
+        default:
             break
         }
     }
@@ -188,6 +195,7 @@ extension LaneworkClient {
         outbox = []
         restoreTask = Task {}
         try? await persistence?.wipe()
+        await clearHeld()
     }
 
     func finish(_ item: OutboxItem) async {
@@ -222,6 +230,10 @@ extension LaneworkClient {
                     var held = false
                     if case .object(let fields) = result, case .bool(true)? = fields["held"] { held = true }
                     if held { settle(item, .held) }
+                    if held, case .object(let fields) = result, case .string(let sendId)? = fields["sendId"],
+                        let params = try? item.params.decoded(as: SessionsSendParams.self) {
+                        await recordHeld(sendId: sendId, params: params)
+                    }
                     noticeStream.yield(.outboxDelivered(clientId: item.clientId, held: held))
                 case .failure(let error):
                     // A retryable error keeps the item and waits for the next socket.

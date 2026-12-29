@@ -60,6 +60,11 @@ targets:
         NSCameraUsageDescription: Lanework scans the pairing QR code shown on your Mac.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+          # iOS does not count a Tailscale address as local, so it refuses the Mac's self-signed
+          # certificate before the app can check its pin. The app only speaks HTTPS and WSS.
+          NSExceptionDomains:
+            100.64.0.0/10:
+              NSExceptionAllowsInsecureHTTPLoads: true
     entitlements:
       path: App/Lanework.entitlements
       properties: {} # stub: no push, no associated domains yet

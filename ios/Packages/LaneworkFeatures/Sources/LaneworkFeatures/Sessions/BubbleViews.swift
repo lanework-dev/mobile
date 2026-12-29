@@ -315,15 +315,22 @@ private struct ToolCallRow: View {
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
-            Text(tool.summary)
+            Text(LaneworkToolName.mask(tool.summary))
                 .font(Font.footnote.monospaced())
                 .foregroundStyle(Palette.secondaryText)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
-            Label(tool.tool, systemImage: "wrench.and.screwdriver")
-                .font(Font.footnote)
-                .foregroundStyle(Palette.secondaryText)
+            Group {
+                if LaneworkToolName.short(tool.tool) != nil {
+                    // Ours: the Lanework mark stands where the wrench would.
+                    ToolNameLabel(tool.tool, font: Font.footnote, style: .footnote)
+                } else {
+                    Label(tool.tool, systemImage: "wrench.and.screwdriver")
+                }
+            }
+            .font(Font.footnote)
+            .foregroundStyle(Palette.secondaryText)
         }
         .font(Font.footnote)
         .tint(Palette.secondaryText)

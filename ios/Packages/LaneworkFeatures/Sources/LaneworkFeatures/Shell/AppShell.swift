@@ -86,7 +86,9 @@ public struct AppShell: View {
     private func announceNewApprovals(old: [String], new: [String]) {
         let fresh = Set(Announcements.newIds(old: old, new: new))
         guard !fresh.isEmpty, let cards = model.approvals?.cards else { return }
-        let tools = cards.filter { fresh.contains($0.id) }.map { $0.isQuestion ? "Question" : $0.tool }
+        let tools = cards.filter { fresh.contains($0.id) }.map {
+            $0.isQuestion ? "Question" : LaneworkToolName.display($0.tool)
+        }
         if let text = Announcements.approval(tools: tools) { Announcements.post(text) }
     }
 

@@ -25,10 +25,18 @@ struct ApprovalSheetView: View {
     var body: some View {
         NavigationStack {
             sheetBody
-                .navigationTitle(currentCard.isQuestion ? "Question" : currentCard.tool)
+                // The accessible title is the short name; the bar shows it with the mark.
+                .navigationTitle(
+                    currentCard.isQuestion ? "Question" : LaneworkToolName.display(currentCard.tool)
+                )
                 .navigationBarTitleDisplayMode(.inline)
                 .pageChrome()
                 .toolbar {
+                    if !currentCard.isQuestion, LaneworkToolName.short(currentCard.tool) != nil {
+                        ToolbarItem(placement: .principal) {
+                            ToolNameLabel(currentCard.tool, font: LaneworkFont.headline, style: .headline)
+                        }
+                    }
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close") { dismiss() }
                     }

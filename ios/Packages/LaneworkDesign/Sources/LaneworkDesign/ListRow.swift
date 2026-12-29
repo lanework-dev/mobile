@@ -7,6 +7,22 @@ public struct ListRow<Trailing: View>: View {
     private let subtitle: String?
     private let systemImage: String?
     private let trailing: Trailing
+    /// Draws the title as a tool's name (Lanework's own with its mark) instead of plain text.
+    private let isTool: Bool
+
+    /// A row whose title is a tool's name: Lanework's own with its mark, any other as it is.
+    public init(
+        tool: String,
+        subtitle: String? = nil,
+        systemImage: String? = nil,
+        @ViewBuilder trailing: () -> Trailing
+    ) {
+        self.title = tool
+        self.subtitle = subtitle
+        self.systemImage = systemImage
+        self.trailing = trailing()
+        self.isTool = true
+    }
 
     public init(
         _ title: String,
@@ -18,6 +34,7 @@ public struct ListRow<Trailing: View>: View {
         self.subtitle = subtitle
         self.systemImage = systemImage
         self.trailing = trailing()
+        self.isTool = false
     }
 
     public var body: some View {
@@ -30,7 +47,11 @@ public struct ListRow<Trailing: View>: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(title).font(LaneworkFont.body).lineLimit(1)
+                if isTool {
+                    ToolNameLabel(title)
+                } else {
+                    Text(title).font(LaneworkFont.body).lineLimit(1)
+                }
                 if let subtitle {
                     Text(subtitle)
                         .font(LaneworkFont.secondary)

@@ -42,10 +42,15 @@ private struct PermissionToastBody: View {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                 Image(systemName: "hand.raised").foregroundStyle(Tone.warning.color)
                 VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text("Needs you: \(card.tool)")
-                        .font(LaneworkFont.subheadlineEmphasis)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                    HStack(spacing: Space.xs) {
+                        Text("Needs you:")
+                            .font(LaneworkFont.subheadlineEmphasis)
+                            .lineLimit(1)
+                        ToolNameLabel(
+                            card.tool, font: LaneworkFont.subheadlineEmphasis, style: .subheadline)
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityElement(children: .combine)
                     Text(ApprovalToast.summary(card.preview))
                         .font(LaneworkFont.codeFootnote)
                         .foregroundStyle(Palette.secondaryText)

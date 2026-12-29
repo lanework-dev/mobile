@@ -76,12 +76,18 @@ struct ApprovalRowView: View {
     let card: PermissionCardView
 
     var body: some View {
-        ListRow(card.isQuestion ? "Question" : card.tool, subtitle: subtitle) {
-            if card.managed {
-                StatusBadge("Read only", tone: .neutral)
-            } else {
-                StatusBadge("Needs you", systemImage: "hand.raised", tone: .warning)
-            }
+        if card.isQuestion {
+            ListRow("Question", subtitle: subtitle) { badge }
+        } else {
+            ListRow(tool: card.tool, subtitle: subtitle) { badge }
+        }
+    }
+
+    @ViewBuilder private var badge: some View {
+        if card.managed {
+            StatusBadge("Read only", tone: .neutral)
+        } else {
+            StatusBadge("Needs you", systemImage: "hand.raised", tone: .warning)
         }
     }
 

@@ -2,6 +2,11 @@
 # One namespace per platform; `android:*` arrives with the Android app.
 # No [tools] section: mise manages nothing here. Xcode provides Swift and
 # swift-format; xcodegen and swiftlint come from ios/Brewfile.
+#
+# Running on your iPhone: put the device id in a git-ignored mise.local.toml:
+#   [env]
+#   LANEWORK_DEVICE = "<UDID of the iPhone>"   # mise run ios:devices
+# Signing and the bundle id go in ios/Config/Local.xcconfig (see README.md).
 
 [tasks."ios:gen"]
 description = "Generate ios/Lanework.xcodeproj from ios/project.yml (git-ignored)"
@@ -20,6 +25,47 @@ xcodebuild -project Lanework.xcodeproj -scheme Lanework -configuration Dev \
   build
 """
 
+[tasks."ios:devices"]
+description = "List connected devices (find the UDID for LANEWORK_DEVICE)"
+run = "xcrun devicectl list devices"
+
+[tasks."ios:build-device"]
+description = "Build and sign the Dev variant for the iPhone in LANEWORK_DEVICE (needs ios/Config/Local.xcconfig)"
+depends = ["ios:gen"]
+dir = "ios"
+run = """
+set -euo pipefail
+: "${LANEWORK_DEVICE:?set LANEWORK_DEVICE in mise.local.toml (see mise.toml header)}"
+xcodebuild -project Lanework.xcodeproj -scheme Lanework -configuration Dev \\
+  -destination "platform=iOS,id=$LANEWORK_DEVICE" \\
+  -derivedDataPath .build/xcode-device \\
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration \\
+  build
+"""
+
+[tasks."ios:device"]
+description = "Build, then install and launch the Dev variant on the iPhone (unlocked, cable or same Wi-Fi)"
+depends = ["ios:build-device"]
+dir = "ios"
+run = """
+set -euo pipefail
+: "${LANEWORK_DEVICE:?set LANEWORK_DEVICE in mise.local.toml (see mise.toml header)}"
+app=".build/xcode-device/Build/Products/Dev-iphoneos/Lanework Dev.app"
+[ -d "$app" ] || app=$(ls -d .build/xcode-device/Build/Products/Dev-iphoneos/*.app | head -n 1)
+bundle=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$app/Info.plist")
+xcrun devicectl device install app --device "$LANEWORK_DEVICE" "$app"
+xcrun devicectl device process launch --device "$LANEWORK_DEVICE" "$bundle"
+"""
+
+[tasks."ios:test"]
+description = "Run the tests of all six local packages on the iOS Simulator (LANEWORK_SIM_ID or LANEWORK_SIM_NAME picks it)"
+run = "scripts/ios-test.sh"
+
+[tasks."ios:uitest"]
+description = "Run the XCUITest smoke tests against the mock desktop on the iOS Simulator"
+depends = ["ios:gen"]
+run = "scripts/ios-uitest.sh"
+
 [tasks."ios:lint"]
 description = "SwiftLint over ios/, warnings are errors"
 dir = "ios"
@@ -34,3 +80,13 @@ run = "xcrun swift-format format --in-place --recursive App Packages"
 description = "Remove the generated iOS project and build output"
 dir = "ios"
 run = "rm -rf Lanework.xcodeproj .build DerivedData"
+
+[tasks."testflight:build"]
+description = "Archive Release and export an .ipa under .agents/artifacts/testflight/ (no upload)"
+depends = ["ios:gen"]
+run = "scripts/testflight.sh"
+
+[tasks."testflight:upload"]
+description = "Archive Release and upload it to App Store Connect (TestFlight)"
+depends = ["ios:gen"]
+run = "scripts/testflight.sh --upload"

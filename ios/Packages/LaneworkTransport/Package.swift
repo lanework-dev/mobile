@@ -8,10 +8,16 @@ let package = Package(
         .library(name: "LaneworkTransport", targets: ["LaneworkTransport"])
     ],
     dependencies: [
-        .package(path: "../LaneworkProtocol")
+        .package(path: "../LaneworkProtocol"),
+        .package(path: "../LaneworkPairing"),
+        .package(path: "../LaneworkStore"),
     ],
     targets: [
-        .target(name: "LaneworkTransport", dependencies: ["LaneworkProtocol"]),
-        .testTarget(name: "LaneworkTransportTests", dependencies: ["LaneworkTransport"]),
+        .target(
+            name: "LaneworkTransport",
+            dependencies: ["LaneworkProtocol", "LaneworkPairing", "LaneworkStore"]),
+        .testTarget(
+            name: "LaneworkTransportTests",
+            dependencies: ["LaneworkTransport", "LaneworkProtocol", "LaneworkPairing", "LaneworkStore"]),
     ]
 )

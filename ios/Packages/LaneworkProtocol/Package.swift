@@ -10,6 +10,8 @@ let package = Package(
     dependencies: [],
     targets: [
         .target(name: "LaneworkProtocol", dependencies: []),
-        .testTarget(name: "LaneworkProtocolTests", dependencies: ["LaneworkProtocol"]),
+        .testTarget(
+            name: "LaneworkProtocolTests", dependencies: ["LaneworkProtocol"],
+            resources: [.copy("Fixtures")]),
     ]
 )

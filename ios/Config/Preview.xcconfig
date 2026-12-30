@@ -1,5 +1,6 @@
 #include "Base.xcconfig"
 
-// PLACEHOLDER bundle id, see README.
-PRODUCT_BUNDLE_IDENTIFIER = dev.lanework.mobile.preview
-APP_DISPLAY_NAME = Lanework Preview
+// PLACEHOLDER bundle id, see README. A git-ignored Local.xcconfig can override it
+// with LANEWORK_APP_BUNDLE_ID (for a development-only id on a personal team).
+PRODUCT_BUNDLE_IDENTIFIER = $(LANEWORK_APP_BUNDLE_ID:default=dev.lanework.mobile.preview)
+APP_DISPLAY_NAME = Lanework

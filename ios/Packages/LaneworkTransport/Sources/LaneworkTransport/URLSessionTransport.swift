@@ -48,9 +48,10 @@ final class PinningDelegate: NSObject, @unchecked Sendable {
 
     /// True once if a challenge failed the pin since the last reset.
     func takeMismatch() -> Bool {
-        state.withLock {
-            defer { $0.mismatch = false }
-            return $0.mismatch
+        // Named, not `$0`: Xcode 26 refuses a shorthand argument inside `defer`.
+        state.withLock { state in
+            defer { state.mismatch = false }
+            return state.mismatch
         }
     }
 

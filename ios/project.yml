@@ -62,8 +62,15 @@ targets:
           NSAllowsLocalNetworking: true
           # iOS does not count a Tailscale address as local, so it refuses the Mac's self-signed
           # certificate before the app can check its pin. The app only speaks HTTPS and WSS.
+          # The same holds for the Mac's MagicDNS name (<mac>.<tailnet>.ts.net): ATS has no wildcard
+          # in the middle of a domain and the tailnet's name is not known at build time, so the
+          # exception is for ts.net and its subdomains. It opens cleartext loads to Tailscale names
+          # only; the app never uses them, and a connection still has to match the pinned key.
           NSExceptionDomains:
             100.64.0.0/10:
+              NSExceptionAllowsInsecureHTTPLoads: true
+            ts.net:
+              NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true
     entitlements:
       path: App/Lanework.entitlements

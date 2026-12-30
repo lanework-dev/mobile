@@ -44,8 +44,9 @@ extension LaneworkClient {
         sleepTask = nil
     }
 
-    /// The name first, then the address; the port from the link, then the fallback. The last
-    /// endpoint that worked goes first.
+    /// The last endpoint that worked first. Then the port from the link on every host (the name, then
+    /// the address), and only after that the fallback port on every host: a name that does not answer
+    /// must not cost two attempts before the address is tried.
     func candidateEndpoints() -> [Endpoint] {
         var ports = [port]
         if port <= UInt16.max - TransportConfiguration.portFallbackOffset {
@@ -53,8 +54,8 @@ extension LaneworkClient {
         }
         var list: [Endpoint] = []
         if let lastGood { list.append(lastGood) }
-        for host in configuration.hosts {
-            for candidatePort in ports {
+        for candidatePort in ports {
+            for host in configuration.hosts {
                 let endpoint = Endpoint(host: host, port: candidatePort)
                 if !list.contains(endpoint) { list.append(endpoint) }
             }
@@ -67,34 +68,71 @@ extension LaneworkClient {
         case failed(Outcome)
     }
 
+    /// HTTP status of a gateway that does not know the host it was reached by (an older desktop asked
+    /// by a name): the address may still work.
+    static let misdirectedStatus = 421
+
+    /// A fresh ticket proof for one address. Signing never prompts for Face ID.
+    private func authorize() async -> Authorization {
+        do {
+            return .header(try await authorizer())
+        } catch TransportError.authenticationCancelled {
+            // The user said no. Asking again on a timer would be a prompt storm.
+            return .end(.stop(.authenticationCancelled))
+        } catch {
+            return .end(.retry(connected: false))
+        }
+    }
+
+    private enum Authorization {
+        case header(String)
+        case end(Outcome)
+    }
+
+    /// What one failed attempt means for the round.
+    private enum Refusal {
+        /// The round is over, with this outcome.
+        case end(Outcome)
+        /// Go on to the next address.
+        case tryNext
+        /// The gateway does not know the host it was reached by: skip that host's other port too.
+        case skipHost
+    }
+
+    private static func afterRefusal(_ error: any Error) -> Refusal {
+        switch error {
+        case TransportError.pinMismatch: .end(.stop(.pinMismatch))
+        case TransportError.ticketRefused(let status) where status == 403: .end(.stop(.revoked))
+        case TransportError.ticketRefused(let status) where status == misdirectedStatus: .skipHost
+        // 401: a bad proof or a clock that is off. Another address gives the same answer.
+        case TransportError.ticketRefused: .end(.retry(connected: false))
+        case is CancellationError: .end(.retry(connected: false))
+        default: .tryNext
+        }
+    }
+
     func openSocket() async -> OpenResult {
+        // Hosts that answered "not by that name" this round: their other port is skipped too.
+        var misdirected: Set<String> = []
         for endpoint in candidateEndpoints() {
             if Task.isCancelled { return .failed(.retry(connected: false)) }
+            if misdirected.contains(endpoint.host) { continue }
             let authorization: String
-            do {
-                authorization = try await authorizer()
-            } catch TransportError.authenticationCancelled {
-                // The user said no. Asking again on a timer would be a prompt storm.
-                return .failed(.stop(.authenticationCancelled))
-            } catch {
-                return .failed(.retry(connected: false))
+            switch await authorize() {
+            case .header(let header): authorization = header
+            case .end(let outcome): return .failed(outcome)
             }
             do {
                 let ticket = try await tickets.mintTicket(endpoint: endpoint, authorization: authorization)
                 let opened = try await connector.open(
                     endpoint: endpoint, subprotocols: TransportSubprotocol.offered(ticket: ticket))
                 return .opened(opened, endpoint)
-            } catch TransportError.pinMismatch {
-                return .failed(.stop(.pinMismatch))
-            } catch TransportError.ticketRefused(let status) where status == 403 {
-                return .failed(.stop(.revoked))
-            } catch TransportError.ticketRefused {
-                // 401: a bad proof or a clock that is off. Another address gives the same answer.
-                return .failed(.retry(connected: false))
-            } catch is CancellationError {
-                return .failed(.retry(connected: false))
             } catch {
-                continue
+                switch Self.afterRefusal(error) {
+                case .end(let outcome): return .failed(outcome)
+                case .tryNext: continue
+                case .skipHost: misdirected.insert(endpoint.host)
+                }
             }
         }
         return .failed(.retry(connected: false))

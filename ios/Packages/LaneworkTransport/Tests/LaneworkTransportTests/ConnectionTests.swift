@@ -25,7 +25,7 @@ struct ConnectingTests {
         await harness.client.stop()
     }
 
-    @Test func fallsBackToTheNextPortThenTheAddress() async {
+    @Test func triesThePortOnEveryHostBeforeTheFallbackPort() async {
         let harness = Harness()
         harness.connector.script(.fail(.network), .fail(.network), .fail(.network), .socket(FakeSocket()))
         await harness.client.start()
@@ -35,8 +35,8 @@ struct ConnectingTests {
         #expect(
             harness.connector.attempts.map(\.endpoint) == [
                 Endpoint(host: "mac.tail1234.ts.net", port: 38842),
-                Endpoint(host: "mac.tail1234.ts.net", port: 38852),
                 Endpoint(host: "100.64.0.7", port: 38842),
+                Endpoint(host: "mac.tail1234.ts.net", port: 38852),
                 Endpoint(host: "100.64.0.7", port: 38852),
             ])
         await harness.client.stop()

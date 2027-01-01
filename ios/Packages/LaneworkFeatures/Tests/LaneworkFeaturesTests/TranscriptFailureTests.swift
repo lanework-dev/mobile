@@ -6,9 +6,9 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Transcript: a message that failed")
+@Suite("Transcript: a message that failed", .timeLimit(.minutes(3)))
 struct TranscriptFailureTests {
-    @Test func aFailedSendShowsFailedAndRetryReusesTheSameKey() async {
+    @Test func aFailedSendShowsFailedAndRetryReusesTheSameKey() async throws {
         let rig = TranscriptRig()
         rig.backend.script(
             send: [.failure(errorBody(.rateLimited, retryable: true)), .success(sendResult())])
@@ -25,7 +25,7 @@ struct TranscriptFailureTests {
         #expect(rig.model.draft.isEmpty)
         let failed = rig.model.outgoing[0]
         await rig.model.retry(failed)
-        #expect(rig.backend.sendCalls.count == 2)
+        try #require(rig.backend.sendCalls.count == 2)
         #expect(rig.backend.sendCalls[0].clientId == rig.backend.sendCalls[1].clientId)
         #expect(rig.backend.sendCalls[1].clientId == failed.clientId)
         #expect(rig.model.outgoing.map(\.phase) == [.sent])
@@ -37,7 +37,7 @@ struct TranscriptFailureTests {
         running.cancel()
     }
 
-    @Test func aCancelledFaceIDFailsTheBubblePlainlyAndNothingIsQueued() async {
+    @Test func aCancelledFaceIDFailsTheBubblePlainlyAndNothingIsQueued() async throws {
         let rig = TranscriptRig()
         rig.backend.script(
             send: [.failure(TransportError.authenticationCancelled), .success(sendResult())])
@@ -49,7 +49,7 @@ struct TranscriptFailureTests {
             rig.model.outgoing.map(\.phase) == [.failed("Face ID was cancelled. Nothing was sent.")])
         #expect(rig.backend.enqueued.isEmpty)
         await rig.model.retry(rig.model.outgoing[0])
-        #expect(rig.backend.sendCalls.count == 2)
+        try #require(rig.backend.sendCalls.count == 2)
         #expect(rig.backend.sendCalls[0].clientId == rig.backend.sendCalls[1].clientId)
         #expect(rig.model.outgoing.map(\.phase) == [.sent])
         running.cancel()

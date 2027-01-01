@@ -8,7 +8,7 @@ import UIKit
 
 /// Agent bubbles and my bubbles keep the same 16pt margin from the screen edges.
 @MainActor
-@Suite("Chat edge margins")
+@Suite("Chat edge margins", .timeLimit(.minutes(3)))
 struct EdgeMarginTests {
     private struct Shot {
         let data: [UInt8]

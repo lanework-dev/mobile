@@ -4,7 +4,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Shell Settings and approvals routing")
+@Suite("Shell Settings and approvals routing", .timeLimit(.minutes(3)))
 struct ShellTabsTests {
     @Test func settingsAndApprovalsAreSheets() {
         let shell = ShellModel()

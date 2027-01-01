@@ -6,7 +6,7 @@ import UIKit
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("A chat opens on its newest message")
+@Suite("A chat opens on its newest message", .timeLimit(.minutes(3)))
 struct ChatOpensAtNewestTests {
     @MainActor @Observable final class Switcher {
         var model: TranscriptModel

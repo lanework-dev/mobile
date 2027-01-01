@@ -8,7 +8,7 @@ import Testing
 
 /// How a held message ended (`send_state`, contracts 0.15.0): the bubble, the draft and the notice.
 @MainActor
-@Suite("Transcript: how a held message ended")
+@Suite("Transcript: how a held message ended", .timeLimit(.minutes(3)))
 struct TranscriptSendStateTests {
     private struct Held {
         let rig: TranscriptRig
@@ -188,7 +188,10 @@ struct TranscriptSendStateTests {
         ])
         let running = rig.start()
         defer { running.cancel() }
+        // The link comes up and the subscribe succeeds after the text went back: that must not wipe why.
+        await until("live") { rig.model.isLive }
         await until("shown") { rig.model.notice != nil }
+        #expect(rig.model.notice == "Denied on your Mac. Your message is back in the draft.")
         #expect(rig.model.draft == "Please run it")
         await until("forgotten") { rig.backend.forgottenHeldClientIds == ["k"] }
     }

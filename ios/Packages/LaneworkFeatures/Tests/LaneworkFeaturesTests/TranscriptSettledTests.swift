@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Transcript: sends settled while no screen listened")
+@Suite("Transcript: sends settled while no screen listened", .timeLimit(.minutes(3)))
 struct TranscriptSettledTests {
     private func cachedRig() -> TranscriptRig {
         let rig = TranscriptRig()
@@ -58,7 +58,7 @@ struct TranscriptSettledTests {
         running.cancel()
     }
 
-    @Test func removingOrRetryingAFailedBubbleForgetsItsRecord() async {
+    @Test func removingOrRetryingAFailedBubbleForgetsItsRecord() async throws {
         let rig = cachedRig()
         rig.backend.setSettled([
             SettledSend(clientId: "q2", text: "again", outcome: .rejected(code: "terminal")),
@@ -66,6 +66,7 @@ struct TranscriptSettledTests {
         ])
         let running = rig.start(connected: false)
         await until("restored") { rig.model.outgoing.count == 2 }
+        try #require(rig.model.outgoing.count == 2, "both bubbles are restored before one is touched")
         rig.model.dismiss(rig.model.outgoing[1])
         await until("forgot held") { rig.backend.forgotten == ["q3"] }
         await rig.model.retry(rig.model.outgoing[0])

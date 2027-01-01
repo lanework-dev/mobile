@@ -5,7 +5,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Handoff tags, list preview and streaming rules")
+@Suite("Handoff tags, list preview and streaming rules", .timeLimit(.minutes(3)))
 struct HandoffAndPreviewTests {
     private func turn(_ id: String, _ text: String, tools: [(String, String)]) -> TurnView {
         decoded(TurnView.self, turnJSON(id, "assistant", text, tools: tools))
@@ -120,10 +120,10 @@ struct HandoffAndPreviewTests {
 
     // MARK: Menus
 
-    @Test func tasksStayClosedUntilTheirMessageOpensThem() {
+    @Test func tasksStayClosedUntilTheirMessageOpensThem() throws {
         let turns = [turn("a", "Done", tools: [("Read", "a file")])]
         let rows = ChatLayout.rows(turns: turns, outgoing: [])
-        #expect(rows.count == 2)
+        try #require(rows.count == 2)
         #expect(rows[0].tasksID == "k-a")
         #expect(ChatLayout.visible(rows, revealed: []).count == 1)
         #expect(ChatLayout.visible(rows, revealed: ["k-a"]).count == 2)
@@ -135,7 +135,7 @@ struct HandoffAndPreviewTests {
     }
 }
 
-@Suite("Chat scroll anchor")
+@Suite("Chat scroll anchor", .timeLimit(.minutes(3)))
 struct ChatScrollTests {
     @Test func theListRestsAtTheBottomLeftNeverCentred() {
         #expect(ChatScroll.anchor.x == 0)
@@ -157,7 +157,7 @@ struct ChatScrollTests {
     }
 }
 
-@Suite("Composer chrome")
+@Suite("Composer chrome", .timeLimit(.minutes(3)))
 struct ComposerChromeTests {
     @Test func onlyAFewPointsSitUnderTheLastBubble() {
         #expect(ChatInset.bottom >= 6 && ChatInset.bottom <= 8)

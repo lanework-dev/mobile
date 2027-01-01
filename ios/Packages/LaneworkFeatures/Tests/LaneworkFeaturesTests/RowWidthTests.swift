@@ -7,7 +7,7 @@ import UIKit
 
 /// No row may ask for more width than the screen gives it (iPhone SE is 320 wide).
 @MainActor
-@Suite("Row widths")
+@Suite("Row widths", .timeLimit(.minutes(3)))
 struct RowWidthTests {
     static let available: CGFloat = 320 - 32
 
@@ -77,7 +77,7 @@ struct RowWidthTests {
 
 /// The real list: a lazy stack in a scroll view in a window, with each bubble's width read back.
 @MainActor
-@Suite("Row widths in the lazy list")
+@Suite("Row widths in the lazy list", .timeLimit(.minutes(3)))
 struct LazyListWidthTests {
     final class Box { var widths: [CGFloat] = [] }
 

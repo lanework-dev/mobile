@@ -6,7 +6,7 @@ import Testing
 
 /// Subscribes that overlap, or that come back late, must not leave a subscription nobody reads.
 @MainActor
-@Suite("Transcript: overlapping subscribes")
+@Suite("Transcript: overlapping subscribes", .timeLimit(.minutes(3)))
 struct TranscriptSubscribeTests {
     @Test func twoSubscribesInFlightLeaveOnlyTheNewestOpen() async {
         let rig = TranscriptRig()
@@ -36,7 +36,7 @@ struct TranscriptSubscribeTests {
 
         // Closing the screen closes the one that is left.
         running.cancel()
-        await running.value
+        await finish(running, "running")
         await until("s3 closed") { rig.backend.unsubscribed == ["s2", "s1", "s3"] }
         #expect(!rig.model.isLive)
     }
@@ -52,9 +52,29 @@ struct TranscriptSubscribeTests {
         // back, so the reply is read, and then the model closes its subscription on the way out.
         running.cancel()
         rig.backend.releaseSubscribe()
-        await running.value
+        await finish(running, "running")
         await until("unsubscribed") { rig.backend.unsubscribed == ["s1"] }
         #expect(!rig.model.isLive)
         #expect(rig.backend.heldSubscribeCount == 0)
+    }
+
+    @Test func aSubscribeErrorIsClearedByTheNextSuccessfulSubscribe() async {
+        let rig = TranscriptRig()
+        rig.backend.script(subscribe: [
+            .success(snapshotResult(sub: "s1", seq: 5)),
+            .failure(TransportError.timeout),
+            .success(snapshotResult(sub: "s2", seq: 6)),
+        ])
+        let running = rig.start()
+        defer { running.cancel() }
+        await until("live") { rig.model.isLive }
+
+        rig.backend.emit(.snapshotRequired)
+        await until("failed") { rig.model.notice == "Your Mac is not reachable." }
+        #expect(!rig.model.isLive)
+
+        rig.backend.emit(.snapshotRequired)
+        await until("live again") { rig.model.isLive }
+        #expect(rig.model.notice == nil)
     }
 }

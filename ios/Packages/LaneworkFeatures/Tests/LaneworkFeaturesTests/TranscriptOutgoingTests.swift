@@ -6,15 +6,15 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Transcript: the messages you send")
+@Suite("Transcript: the messages you send", .timeLimit(.minutes(3)))
 struct TranscriptOutgoingTests {
-    @Test func aSentMessageClearsTheDraftAndKeepsOneKey() async {
+    @Test func aSentMessageClearsTheDraftAndKeepsOneKey() async throws {
         let rig = TranscriptRig()
         let running = rig.start()
         await until("live") { rig.model.isLive }
         rig.model.draft = "  Ship it  "
         await rig.model.send()
-        #expect(rig.backend.sendCalls.count == 1)
+        try #require(rig.backend.sendCalls.count == 1)
         let call = rig.backend.sendCalls[0]
         #expect(call.text == "Ship it")
         #expect(call.project == "p1" && call.conversation == "c1")
@@ -42,7 +42,7 @@ struct TranscriptOutgoingTests {
         #expect(rig.model.outgoing.first?.text == "Right away")
         #expect(rig.model.draft.isEmpty, "the bubble owns the words now")
         rig.backend.releaseSends()
-        await sending.value
+        await finish(sending, "sending")
         #expect(rig.model.outgoing.map(\.phase) == [.sent])
         running.cancel()
     }

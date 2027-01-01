@@ -30,7 +30,7 @@ private struct Rig {
 }
 
 @MainActor
-@Suite("Desktop directory")
+@Suite("Desktop directory", .timeLimit(.minutes(3)))
 struct DesktopDirectoryTests {
     @Test func loadSortsByNameIgnoringCaseAndOpensTheRememberedDesktop() async {
         let rig = Rig(saved: [beta, alpha], selected: beta.desktopId)

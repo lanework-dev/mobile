@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Assistant: / commands")
+@Suite("Assistant: / commands", .timeLimit(.minutes(3)))
 struct AssistantCommandsTests {
     @MainActor private struct Rig {
         let backend = FakeAssistantBackend()
@@ -187,6 +187,7 @@ struct AssistantCommandsTests {
         defer { task.cancel() }
         let listener = Task { await rig.model.commands.listen() }
         defer { listener.cancel() }
+        await until("listening") { rig.backend.isListeningForWrapped }
 
         await rig.model.commands.confirmWrapup()
         #expect(rig.model.commands.activity == .wrappingUp)
@@ -227,6 +228,7 @@ struct AssistantCommandsTests {
         defer { task.cancel() }
         let listener = Task { await rig.model.commands.listen() }
         defer { listener.cancel() }
+        await until("listening") { rig.backend.isListeningForWrapped }
 
         await rig.model.commands.confirmWrapup()
         let key = rig.backend.wrapClientIds[0]

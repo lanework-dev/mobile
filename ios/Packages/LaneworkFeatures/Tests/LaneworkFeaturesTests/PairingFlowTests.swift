@@ -49,7 +49,7 @@ final class SleepLog: Sendable {
 }
 
 @MainActor
-@Suite("Pairing flow")
+@Suite("Pairing flow", .timeLimit(.minutes(3)))
 struct PairingFlowTests {
     @Test func successShowsTheSASThenSavesAndReportsThePairing() async throws {
         let rig = Rig()
@@ -237,7 +237,7 @@ struct PairingFlowTests {
 }
 
 @MainActor
-@Suite("Pairing again with a known desktop")
+@Suite("Pairing again with a known desktop", .timeLimit(.minutes(3)))
 struct RePairTests {
     private static func saved(pin: SPKIPin? = nil, host: String? = nil) throws -> PinnedDesktop {
         let link = try PairingLink(parsing: validLink)

@@ -2,7 +2,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Model names")
+@Suite("Model names", .timeLimit(.minutes(3)))
 struct ModelNameTests {
     @Test func familiesAreShortened() {
         #expect(ModelName.short("claude-sonnet-4-5") == "Sonnet")

@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Assistant: start")
+@Suite("Assistant: start", .timeLimit(.minutes(3)))
 struct AssistantStartTests {
     /// A model whose Mac never opened the Assistant (`gone`) and, by default, can start it.
     @MainActor private struct Rig {
@@ -157,7 +157,7 @@ struct AssistantStartTests {
         await rig.model.selectProject("p2")
         #expect(rig.model.start == .idle)
         release()
-        await starting.value
+        await finish(starting, "starting")
 
         #expect(rig.model.start == .idle)
         #expect(rig.model.phase == .notOpenedOnMac)

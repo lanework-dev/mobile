@@ -5,7 +5,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Transcript state")
+@Suite("Transcript state", .timeLimit(.minutes(3)))
 struct TranscriptStateTests {
     private func snapshot(seq: Int = 4) -> WireSnapshot {
         decoded(

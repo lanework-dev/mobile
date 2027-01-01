@@ -75,6 +75,10 @@ final class FakeAssistantBackend: AssistantBackend, Sendable {
     var clearClientIds: [String] { state.withLock { $0.clearIds } }
     var wrapClientIds: [String] { state.withLock { $0.wrapIds } }
 
+    /// True once the model has subscribed. An event emitted before that is dropped, so a test waits for
+    /// this first: its listener is a separate Task that may not have run yet.
+    var isListeningForWrapped: Bool { state.withLock { $0.wrapped != nil } }
+
     /// Sends an `assistant_wrapped` event to whoever listens.
     func emitWrapped(_ event: AssistantWrappedEvent) {
         _ = state.withLock { $0.wrapped }?.yield(event)

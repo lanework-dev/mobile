@@ -85,9 +85,9 @@ extension TranscriptModel {
             stopClientId = nil
         } catch let error as ErrorBody where !error.retryable {
             stopClientId = nil
-            notice = SessionsMessage.text(for: error)
+            setFailureNotice(error)
         } catch {
-            notice = SessionsMessage.text(for: error)
+            setFailureNotice(error)
         }
     }
 

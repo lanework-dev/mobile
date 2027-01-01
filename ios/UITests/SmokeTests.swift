@@ -53,13 +53,22 @@ final class SmokeTests: XCTestCase {
         let scan = app.buttons["Scan QR"]
         XCTAssertTrue(scan.waitForExistence(timeout: 30), "the pairing screen did not appear")
         let monitor = addUIInterruptionMonitor(withDescription: "Camera") { alert in
-            alert.buttons["OK"].tap()
+            // iOS 26 says "Allow" (and "Don’t Allow"), older iOS "OK": match each label exactly.
+            let allow = alert.buttons["Allow"]
+            if allow.exists { allow.tap() } else { alert.buttons["OK"].tap() }
             return true
         }
         defer { removeUIInterruptionMonitor(monitor) }
         scan.tap()
-        app.tap()  // lets the monitor handle the camera alert, if one was shown
-        let opened = app.navigationBars["Scan QR"].waitForExistence(timeout: 10)
+        // The camera alert can come late on a cold CI simulator, and the monitor only runs while the
+        // test interacts with the app: tap again until the scanner is up or the time is out.
+        let bar = app.navigationBars["Scan QR"]
+        let end = Date().addingTimeInterval(40)
+        while !bar.exists, Date() < end {
+            app.tap()
+            _ = bar.waitForExistence(timeout: 2)
+        }
+        let opened = bar.exists
         XCTAssertTrue(opened, "tapping Scan QR did not open the scanner")
     }
 

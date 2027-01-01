@@ -3,7 +3,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Assistant input")
+@Suite("Assistant input", .timeLimit(.minutes(3)))
 struct AssistantComposerTests {
     @Test func theSendButtonWorksOnlyWhenThereIsSomethingToSend() {
         #expect(AssistantSendState(canSend: false, isSending: false) == .idle)

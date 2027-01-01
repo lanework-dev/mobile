@@ -5,7 +5,7 @@ import UIKit
 
 @testable import LaneworkFeatures
 
-@Suite("Question draft")
+@Suite("Question draft", .timeLimit(.minutes(3)))
 struct QuestionDraftTests {
     private func question(
         _ text: String, options: [String] = ["bun", "npm"], multiSelect: Bool = false

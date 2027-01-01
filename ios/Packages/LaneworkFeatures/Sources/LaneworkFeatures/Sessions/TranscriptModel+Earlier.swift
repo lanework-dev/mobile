@@ -17,9 +17,9 @@ extension TranscriptModel {
             // A snapshot that came meanwhile replaced the turns: this answer no longer fits on top.
             guard state.turns.first?.id == before else { return }
             state.prepend(earlier: result.turns, hasEarlier: result.earlier)
-            notice = nil
+            clearFailureNotice()
         } catch {
-            notice = SessionsMessage.text(for: error)
+            setFailureNotice(error)
         }
     }
 

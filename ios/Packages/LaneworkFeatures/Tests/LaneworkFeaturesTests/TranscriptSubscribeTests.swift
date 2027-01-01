@@ -57,4 +57,24 @@ struct TranscriptSubscribeTests {
         #expect(!rig.model.isLive)
         #expect(rig.backend.heldSubscribeCount == 0)
     }
+
+    @Test func aSubscribeErrorIsClearedByTheNextSuccessfulSubscribe() async {
+        let rig = TranscriptRig()
+        rig.backend.script(subscribe: [
+            .success(snapshotResult(sub: "s1", seq: 5)),
+            .failure(TransportError.timeout),
+            .success(snapshotResult(sub: "s2", seq: 6)),
+        ])
+        let running = rig.start()
+        defer { running.cancel() }
+        await until("live") { rig.model.isLive }
+
+        rig.backend.emit(.snapshotRequired)
+        await until("failed") { rig.model.notice == "Your Mac is not reachable." }
+        #expect(!rig.model.isLive)
+
+        rig.backend.emit(.snapshotRequired)
+        await until("live again") { rig.model.isLive }
+        #expect(rig.model.notice == nil)
+    }
 }

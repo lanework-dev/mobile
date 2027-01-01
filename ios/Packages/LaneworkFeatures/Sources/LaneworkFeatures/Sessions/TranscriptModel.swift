@@ -31,6 +31,10 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
     public internal(set) var isLoadingEarlier = false
     /// The last thing that went wrong or was cancelled, in plain words.
     public internal(set) var notice: String?
+    /// The text of `notice` when a failed call set it (a subscribe, a page of earlier turns, a stop).
+    /// The next success of that kind clears it, and only it: a notice of another kind, such as why a
+    /// message was given back, stays until the reader acts.
+    var failureNotice: String?
     public internal(set) var isSending = false
     public internal(set) var isStopping = false
     /// A clear or wrap-up is under way: the conversation takes no send or stop until it ends.
@@ -266,7 +270,7 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
             } catch {
                 guard generation == subscribeGeneration else { return }
                 isLive = false
-                notice = SessionsMessage.text(for: error)
+                setFailureNotice(error)
                 break
             }
         }
@@ -318,8 +322,20 @@ public final class TranscriptModel {  // swiftlint:disable:this type_body_length
         }
         confirmedAt = stamp
         isLive = true
-        notice = nil
+        clearFailureNotice()
         return true
+    }
+
+    func setFailureNotice(_ error: any Error) {
+        let text = SessionsMessage.text(for: error)
+        notice = text
+        failureNotice = text
+    }
+
+    /// Clears the notice of the last failed call, if it is still showing. Any other notice stays.
+    func clearFailureNotice() {
+        if let failed = failureNotice, notice == failed { notice = nil }
+        failureNotice = nil
     }
 
     // MARK: Draft

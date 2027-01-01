@@ -14,7 +14,7 @@ extension Tag {
 /// finishes animating in and a dismissal cannot be observed; these tests hold the data that
 /// decision reads: the card leaves the model exactly when it is answered or taken elsewhere.
 @MainActor
-@Suite("Approval sheet: when its card is still waiting")
+@Suite("Approval sheet: when its card is still waiting", .timeLimit(.minutes(3)))
 struct ApprovalSheetTests {
     private let backend = FakeApprovalsBackend()
 

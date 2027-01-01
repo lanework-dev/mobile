@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Assistant: connection lost")
+@Suite("Assistant: connection lost", .timeLimit(.minutes(3)))
 struct AssistantOfflineTests {
     @Test func choosingAProjectOfflineFailsLoudlyAndReloadOpensItOnceBack() async {
         let assistantBackend = FakeAssistantBackend()

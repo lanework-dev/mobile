@@ -4,7 +4,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Preview sanitizer and answer gating")
+@Suite("Preview sanitizer and answer gating", .timeLimit(.minutes(3)))
 struct PreviewSanitizerTests {
     private func truncatedCard(
         _ truncated: Bool, preview: String = "ls", questions: Bool = false

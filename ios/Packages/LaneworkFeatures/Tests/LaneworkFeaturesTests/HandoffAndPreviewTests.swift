@@ -5,7 +5,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Handoff tags, list preview and streaming rules")
+@Suite("Handoff tags, list preview and streaming rules", .timeLimit(.minutes(3)))
 struct HandoffAndPreviewTests {
     private func turn(_ id: String, _ text: String, tools: [(String, String)]) -> TurnView {
         decoded(TurnView.self, turnJSON(id, "assistant", text, tools: tools))
@@ -135,7 +135,7 @@ struct HandoffAndPreviewTests {
     }
 }
 
-@Suite("Chat scroll anchor")
+@Suite("Chat scroll anchor", .timeLimit(.minutes(3)))
 struct ChatScrollTests {
     @Test func theListRestsAtTheBottomLeftNeverCentred() {
         #expect(ChatScroll.anchor.x == 0)
@@ -157,7 +157,7 @@ struct ChatScrollTests {
     }
 }
 
-@Suite("Composer chrome")
+@Suite("Composer chrome", .timeLimit(.minutes(3)))
 struct ComposerChromeTests {
     @Test func onlyAFewPointsSitUnderTheLastBubble() {
         #expect(ChatInset.bottom >= 6 && ChatInset.bottom <= 8)

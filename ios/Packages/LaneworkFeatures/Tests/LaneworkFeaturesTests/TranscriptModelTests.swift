@@ -36,7 +36,7 @@ struct TranscriptRig {
 }
 
 @MainActor
-@Suite("Transcript: following the Mac")
+@Suite("Transcript: following the Mac", .timeLimit(.minutes(3)))
 struct TranscriptFollowTests {
     @Test func aSnapshotShowsTheTurnsAndMarksItLive() async {
         let rig = TranscriptRig()
@@ -184,7 +184,7 @@ struct TranscriptFollowTests {
 }
 
 @MainActor
-@Suite("Transcript: send and stop")
+@Suite("Transcript: send and stop", .timeLimit(.minutes(3)))
 struct TranscriptSendTests {
     @Test func aDraftIsSavedWhileTypingAndComesBack() async {
         let rig = TranscriptRig()

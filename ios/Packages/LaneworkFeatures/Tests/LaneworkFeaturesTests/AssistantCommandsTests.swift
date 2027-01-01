@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Assistant: / commands")
+@Suite("Assistant: / commands", .timeLimit(.minutes(3)))
 struct AssistantCommandsTests {
     @MainActor private struct Rig {
         let backend = FakeAssistantBackend()

@@ -2,7 +2,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite struct ReloadTests {
+@Suite(.timeLimit(.minutes(3))) struct ReloadTests {
     @Test func reloadIsOfferedOnlyWhenThereIsNothingElseToLookAt() {
         #expect(ScreenPhase.empty.offersReload)
         #expect(ScreenPhase.failed("No link").offersReload)

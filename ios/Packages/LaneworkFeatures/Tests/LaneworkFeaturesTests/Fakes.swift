@@ -103,12 +103,25 @@ final class FakeClock: @unchecked Sendable {
 /// Waits for a condition on the main actor. It polls with a short sleep, not a bare `Task.yield()`:
 /// tests run in parallel, and a loop that only yields keeps the main actor busy, so on a small CI
 /// machine the tests starved each other (and the work they waited for) until they timed out. The
-/// limit is wall-clock, so a broken test still ends.
+/// limit is wall-clock, so a broken test still ends. A cancelled task stops waiting at once: a sleep
+/// in it throws without suspending, which would turn this loop into a tight one.
 @MainActor
 func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
     let deadline = ContinuousClock.now + .seconds(30)
-    while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
+    while !condition(), ContinuousClock.now < deadline {
+        do { try await Task.sleep(for: .milliseconds(2)) } catch { break }
+    }
     return condition()
+}
+
+/// Waits for a task to end, with the same limit as `until`. A bare `await task.value` waits for ever
+/// when the task is blocked (a held reply never released, a stream that never ends), and a test that
+/// got there after a failed `until` would hang the whole run instead of failing.
+@MainActor
+func finish<T: Sendable>(_ task: Task<T, Never>, _ what: String) async {
+    let ended = Mutex(false)
+    Task { _ = await task.value; ended.withLock { $0 = true } }
+    await until("\(what) to end") { ended.withLock { $0 } }
 }
 
 /// Waits for a condition on the main actor, giving other tasks time to run.

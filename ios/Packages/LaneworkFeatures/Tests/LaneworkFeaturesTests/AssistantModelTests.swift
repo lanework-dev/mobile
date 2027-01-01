@@ -7,7 +7,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Assistant model")
+@Suite("Assistant model", .timeLimit(.minutes(3)))
 struct AssistantModelTests {
     @Test func opensConversationAndCachesItPerDesktop() async throws {
         let assistantBackend = FakeAssistantBackend()
@@ -244,13 +244,13 @@ struct AssistantModelTests {
         let pick = Task { await model.selectProject("p2") }
         await until("switching") { model.isSwitchingProject }
         release()
-        await pick.value
+        await finish(pick, "pick")
         #expect(!model.isSwitchingProject)
         #expect(model.transcript?.conversation == "a2")
     }
 }
 
-@Suite("Assistant greeting")
+@Suite("Assistant greeting", .timeLimit(.minutes(3)))
 struct AssistantGreetingTests {
     @Test func greetsTheOwnerByFirstName() {
         #expect(AssistantGreeting.text(desktopName: "Phuong Phung's Mac") == "Hi, Phuong")

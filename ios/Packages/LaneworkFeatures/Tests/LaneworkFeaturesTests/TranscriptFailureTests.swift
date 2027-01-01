@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Transcript: a message that failed")
+@Suite("Transcript: a message that failed", .timeLimit(.minutes(3)))
 struct TranscriptFailureTests {
     @Test func aFailedSendShowsFailedAndRetryReusesTheSameKey() async {
         let rig = TranscriptRig()

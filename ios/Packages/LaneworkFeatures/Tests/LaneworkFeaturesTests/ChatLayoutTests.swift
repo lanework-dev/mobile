@@ -3,7 +3,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Conversation layout")
+@Suite("Conversation layout", .timeLimit(.minutes(3)))
 struct ChatLayoutTests {
     private func turn(_ id: String, _ role: String, tools: Bool = false) -> TurnView {
         decoded(

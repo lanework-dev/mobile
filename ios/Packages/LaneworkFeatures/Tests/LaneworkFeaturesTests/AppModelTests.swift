@@ -35,7 +35,7 @@ private struct Rig {
 }
 
 @MainActor
-@Suite("App model")
+@Suite("App model", .timeLimit(.minutes(3)))
 struct AppModelTests {
     @Test func launchWithoutAPairingShowsThePairingScreen() async {
         let rig = Rig()
@@ -230,7 +230,7 @@ struct AppModelTests {
     }
 }
 
-@Suite("Connection banner state")
+@Suite("Connection banner state", .timeLimit(.minutes(3)))
 struct ConnectionBannerStateTests {
     @Test func theBannerHidesOnlyWhenHealthyAndLive() {
         let state = ConnectionBannerState(transport: .connected, freshness: .live)

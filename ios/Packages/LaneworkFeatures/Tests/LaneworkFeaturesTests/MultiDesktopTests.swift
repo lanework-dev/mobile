@@ -63,7 +63,7 @@ private struct Rig {
 }
 
 @MainActor
-@Suite("Multiple desktops")
+@Suite("Multiple desktops", .timeLimit(.minutes(3)))
 struct MultiDesktopTests {
     @Test func aPhonePairedBeforeTheSwitcherKeepsItsDesktopAsTheOnlyEntry() async {
         let rig = Rig(saved: [alpha])
@@ -134,8 +134,8 @@ struct MultiDesktopTests {
         // Both taps arrive before either switch has finished.
         let first = Task { await rig.model.select(beta) }
         let second = Task { await rig.model.select(gamma) }
-        await first.value
-        await second.value
+        await finish(first, "first")
+        await finish(second, "second")
         #expect(rig.model.phase == .paired(gamma))
         #expect(rig.selection.selectedId() == gamma.desktopId)
         #expect(rig.connections.latest(gamma)?.started == 1)
@@ -155,8 +155,8 @@ struct MultiDesktopTests {
         await rig.model.restore()
         let first = Task { await rig.model.select(beta) }
         let second = Task { await rig.model.select(beta) }
-        await first.value
-        await second.value
+        await finish(first, "first")
+        await finish(second, "second")
         #expect(rig.connections.latest(beta)?.started == 1)
         #expect(rig.connections.latest(beta)?.stopped == 0)
     }
@@ -203,7 +203,7 @@ struct MultiDesktopTests {
         let connection = rig.connections.latest(beta)
         connection?.setRevoke(supported: true)
         connection?.emit(.connected(Endpoint(host: "100.64.0.2", port: 38842)))
-        await removal.value
+        await finish(removal, "removal")
         #expect(connection?.revokeCalls == 1)
         #expect(rig.wiper.wiped == [beta.desktopId])
         #expect(await rig.pinned.all() == [alpha])

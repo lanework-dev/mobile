@@ -2,7 +2,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Lanework envelope, look-alikes and code")
+@Suite("Lanework envelope, look-alikes and code", .timeLimit(.minutes(3)))
 struct LaneworkEnvelopeCodeTests {
     private func raw(_ text: String) -> LaneworkEnvelope {
         LaneworkEnvelope(blocks: [.text(text)])

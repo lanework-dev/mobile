@@ -7,7 +7,7 @@ import Testing
 
 /// The approvals follow the live link: events, reconnects and the foreground.
 @MainActor
-@Suite("Approvals live")
+@Suite("Approvals live", .timeLimit(.minutes(3)))
 struct ApprovalsLiveTests {
     private let backend = FakeApprovalsBackend()
 

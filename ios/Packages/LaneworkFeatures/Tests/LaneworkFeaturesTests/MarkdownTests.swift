@@ -3,7 +3,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Markdown in the transcript")
+@Suite("Markdown in the transcript", .timeLimit(.minutes(3)))
 struct MarkdownTests {
     /// The library parses the same GitHub-flavoured markdown the Mac's assistant writes. Writing a
     /// parsed document back out keeps every block kind, so the structure survived the parse.

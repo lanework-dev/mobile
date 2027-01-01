@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Transcript: older turns")
+@Suite("Transcript: older turns", .timeLimit(.minutes(3)))
 struct TranscriptEarlierTests {
     private func openedRig(earlier: Bool = true) async -> (TranscriptRig, Task<Void, Never>) {
         let rig = TranscriptRig()

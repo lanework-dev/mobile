@@ -35,7 +35,7 @@ private struct Rig {
 }
 
 @MainActor
-@Suite("Desktop removal")
+@Suite("Desktop removal", .timeLimit(.minutes(3)))
 struct DesktopRemovalTests {
     @Test func removalRevokesFirstThenStopsClearsAndWipes() async {
         let rig = Rig()

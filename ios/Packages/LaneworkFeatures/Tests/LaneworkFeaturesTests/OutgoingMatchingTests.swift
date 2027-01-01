@@ -4,7 +4,7 @@ import Testing
 
 /// Repeated identical texts ("Heads", "Tails", ...) across rounds: each local send maps to one Mac
 /// turn, and a message the Mac has not shown is never hidden. All text here is invented.
-@Suite("Matching sent messages to the Mac's turns")
+@Suite("Matching sent messages to the Mac's turns", .timeLimit(.minutes(3)))
 struct OutgoingMatchingTests {
     private func state(_ turns: [(String, String)]) -> TranscriptState {
         var state = TranscriptState()

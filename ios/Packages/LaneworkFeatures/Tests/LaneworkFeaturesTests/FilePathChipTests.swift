@@ -3,7 +3,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("File path chips")
+@Suite("File path chips", .timeLimit(.minutes(3)))
 struct FilePathChipTests {
     @Test(arguments: [
         (".agents/artifacts/plan.md", FileChip.Kind.markdown),

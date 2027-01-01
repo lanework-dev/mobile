@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Approvals")
+@Suite("Approvals", .timeLimit(.minutes(3)))
 struct ApprovalsModelTests {
     private let backend = FakeApprovalsBackend()
 
@@ -162,13 +162,13 @@ struct ApprovalsModelTests {
         backend.holdAnswer()
         let item = model.cards[0]
         let first = Task { await model.answer(item, .allowOnce) }
-        while backend.answerCalls.isEmpty { await Task.yield() }
+        await until("the answer is sent") { !backend.answerCalls.isEmpty }
         #expect(model.answering.contains("a"))
         #expect(!model.canAnswer(item))
         await model.answer(item, .deny)
         await model.answer(item, .allowOnce)
         backend.releaseAnswer()
-        await first.value
+        await finish(first, "first")
         #expect(backend.answerCalls.count == 1)
         #expect(model.answering.isEmpty)
         #expect(model.cards.isEmpty)
@@ -202,7 +202,7 @@ private struct StepUpBackend: ApprovalsBackend, AllowOnceStepUpReporting {
 }
 
 @MainActor
-@Suite("Approvals: the Face ID label is honest")
+@Suite("Approvals: the Face ID label is honest", .timeLimit(.minutes(3)))
 struct ApprovalsFaceIDLabelTests {
     private let backend = FakeApprovalsBackend()
 

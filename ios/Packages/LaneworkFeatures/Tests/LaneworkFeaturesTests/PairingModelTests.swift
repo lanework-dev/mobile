@@ -11,7 +11,7 @@ struct FakeCamera: CameraAuthorizing {
 }
 
 @MainActor
-@Suite("Pairing model")
+@Suite("Pairing model", .timeLimit(.minutes(3)))
 struct PairingModelTests {
     @Test func aValidPastedLinkLeadsToConfirmation() {
         let model = PairingModel(camera: FakeCamera(current: .authorized))

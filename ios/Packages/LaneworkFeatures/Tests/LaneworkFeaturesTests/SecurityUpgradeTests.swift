@@ -27,7 +27,7 @@ private struct StuckPinnedStore: PinnedDesktopStore {
 }
 
 @MainActor
-@Suite("Security upgrade: a key made with userPresence")
+@Suite("Security upgrade: a key made with userPresence", .timeLimit(.minutes(3)))
 struct SecurityUpgradeTests {
     private func model(
         legacy: Bool, pinned: any PinnedDesktopStore, keys: InMemoryDeviceKeyStore,

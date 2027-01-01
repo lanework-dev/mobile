@@ -3,7 +3,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Waiting on you")
+@Suite("Waiting on you", .timeLimit(.minutes(3)))
 struct WaitingOnYouTests {
     @Test func aSnapshotKeepsItsCards() {
         let json = """

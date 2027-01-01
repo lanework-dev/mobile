@@ -6,7 +6,7 @@ import Testing
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Transcript: sends settled while no screen listened")
+@Suite("Transcript: sends settled while no screen listened", .timeLimit(.minutes(3)))
 struct TranscriptSettledTests {
     private func cachedRig() -> TranscriptRig {
         let rig = TranscriptRig()

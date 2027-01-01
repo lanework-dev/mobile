@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 @testable import LaneworkFeatures
 
-@Suite("Untrusted agent text")
+@Suite("Untrusted agent text", .timeLimit(.minutes(3)))
 struct SafeMarkdownTests {
     /// A fixture turn as a prompt-injected agent might write it.
     static let hostile = """

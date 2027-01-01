@@ -6,7 +6,7 @@ import UIKit
 @testable import LaneworkFeatures
 
 @MainActor
-@Suite("Transcript scroll offsets after a push")
+@Suite("Transcript scroll offsets after a push", .timeLimit(.minutes(3)))
 struct ScrollProbeTests {
     static func scrollViews(in view: UIView) -> [UIScrollView] {
         var found: [UIScrollView] = []

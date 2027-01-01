@@ -50,7 +50,7 @@ private struct Rig {
 }
 
 @MainActor
-@Suite("Desktop session")
+@Suite("Desktop session", .timeLimit(.minutes(3)))
 struct DesktopSessionTests {
     @Test func attachingReportsItsStepsInOrderThenStartsTheClient() async {
         let rig = Rig()

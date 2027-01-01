@@ -2,7 +2,7 @@ import Testing
 
 @testable import LaneworkFeatures
 
-@Suite("Lanework envelope")
+@Suite("Lanework envelope", .timeLimit(.minutes(3)))
 struct LaneworkEnvelopeTests {
     private func context(_ envelope: LaneworkEnvelope) -> String? {
         envelope.cards.first { $0.kind == .context }?.detail

@@ -8,7 +8,7 @@ import Testing
 
 /// How a held message ended (`send_state`, contracts 0.15.0): the bubble, the draft and the notice.
 @MainActor
-@Suite("Transcript: how a held message ended")
+@Suite("Transcript: how a held message ended", .timeLimit(.minutes(3)))
 struct TranscriptSendStateTests {
     private struct Held {
         let rig: TranscriptRig

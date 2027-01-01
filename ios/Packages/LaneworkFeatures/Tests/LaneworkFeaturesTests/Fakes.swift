@@ -100,12 +100,14 @@ final class FakeClock: @unchecked Sendable {
     init(_ value: Date = Date(timeIntervalSince1970: 1_800_000_000)) { self.value = value }
 }
 
-/// Waits for a condition on the main actor by yielding, not by sleeping: it returns as soon as the
-/// condition holds, and gives up after a generous wall-clock limit so a broken test still ends.
+/// Waits for a condition on the main actor. It polls with a short sleep, not a bare `Task.yield()`:
+/// tests run in parallel, and a loop that only yields keeps the main actor busy, so on a small CI
+/// machine the tests starved each other (and the work they waited for) until they timed out. The
+/// limit is wall-clock, so a broken test still ends.
 @MainActor
 func waitUntil(_ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(10)
-    while !condition(), ContinuousClock.now < deadline { await Task.yield() }
+    let deadline = ContinuousClock.now + .seconds(30)
+    while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
     return condition()
 }
 

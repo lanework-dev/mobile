@@ -211,13 +211,13 @@ struct TranscriptSendTests {
         running.cancel()
     }
 
-    @Test func stopSendsOneStopForARunningTurn() async {
+    @Test func stopSendsOneStopForARunningTurn() async throws {
         let rig = TranscriptRig(session("c1", status: "working"))
         rig.backend.script(subscribe: [.success(snapshotResult(seq: 2, engine: "running"))])
         let running = rig.start()
         await until("running") { rig.model.canStop }
         await rig.model.stop()
-        #expect(rig.backend.stopCalls.count == 1)
+        try #require(rig.backend.stopCalls.count == 1)
         #expect(rig.backend.stopCalls[0].conversation == "c1")
         #expect(rig.model.notice == nil)
         running.cancel()

@@ -75,13 +75,13 @@ struct ApprovalsModelTests {
         #expect(model.notice == nil)
     }
 
-    @Test func aManagedCardIsReadOnly() async {
+    @Test func aManagedCardIsReadOnly() async throws {
         let model = await makeModel([card("a", managed: true)])
         let item = model.cards[0]
         #expect(model.block(for: item) == .managed)
         await model.answer(item, .deny)
         #expect(backend.answerCalls.isEmpty)
-        #expect(model.cards.count == 1)
+        try #require(model.cards.count == 1)
     }
 
     @Test func aQuestionCardIsNotAnsweredWithBareAllowOrDeny() async {
@@ -117,14 +117,14 @@ struct ApprovalsModelTests {
         #expect(model.notice == .answered)
     }
 
-    @Test func retryingTheSameQuestionAnswerReusesTheClientId() async {
+    @Test func retryingTheSameQuestionAnswerReusesTheClientId() async throws {
         let model = await makeModel([card("q", questions: true)])
         let answers = ["Which one?": "bun"]
         backend.script(answer: [.failure(TransportError.timeout)])
         await model.answer(model.cards[0], answers: answers)
         await model.answer(model.cards[0], answers: answers)
         let ids = backend.answerCalls.map(\.clientId)
-        #expect(ids.count == 2)
+        try #require(ids.count == 2)
         #expect(ids[0] == ids[1])
         #expect(model.cards.isEmpty)
     }
@@ -136,23 +136,23 @@ struct ApprovalsModelTests {
         #expect(model.cards.count == 1)
     }
 
-    @Test func cancelledFaceIDShowsACalmMessageAndKeepsTheCard() async {
+    @Test func cancelledFaceIDShowsACalmMessageAndKeepsTheCard() async throws {
         let model = await makeModel([card("a")])
         backend.script(answer: [.failure(TransportError.authenticationCancelled)])
         await model.answer(model.cards[0], .allowOnce)
-        #expect(model.cards.count == 1)
+        try #require(model.cards.count == 1)
         #expect(model.failures["a"] == "Face ID was cancelled. Nothing was sent.")
         #expect(model.notice == nil)
         #expect(model.canAnswer(model.cards[0]))
     }
 
-    @Test func aRetryOfTheSameDecisionReusesTheClientId() async {
+    @Test func aRetryOfTheSameDecisionReusesTheClientId() async throws {
         let model = await makeModel([card("a")])
         backend.script(answer: [.failure(TransportError.timeout)])
         await model.answer(model.cards[0], .allowOnce)
         await model.answer(model.cards[0], .allowOnce)
         let ids = backend.answerCalls.map(\.clientId)
-        #expect(ids.count == 2)
+        try #require(ids.count == 2)
         #expect(ids[0] == ids[1])
         #expect(model.cards.isEmpty)
     }

@@ -121,7 +121,7 @@ struct LaneworkEnvelopeTests {
         #expect(envelope.cards.first?.detail == title.trimmingCharacters(in: .whitespaces))
     }
 
-    @Test func aFinishedSessionIsOneRowWithItsReply() {
+    @Test func aFinishedSessionIsOneRowWithItsReply() throws {
         let text = """
             <lanework_sessions>
             Lanework adds this note: the user did not write it. A session you started has stopped:
@@ -135,7 +135,7 @@ struct LaneworkEnvelopeTests {
             """
         let envelope = LaneworkEnvelope.parse(text)
         #expect(envelope.body.isEmpty)
-        #expect(envelope.cards.count == 1)
+        try #require(envelope.cards.count == 1)
         let card = envelope.cards[0]
         #expect(card.kind == .session)
         #expect(card.title == "Session finished")

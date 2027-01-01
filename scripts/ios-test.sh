@@ -47,6 +47,12 @@ kill_tree() {
   kill -9 "$pid" 2>/dev/null
 }
 
+# Tests run one at a time. Swift Testing starts them all at once on the one main actor, and on a small
+# CI machine they used up each other's wait limits. xcodebuild hands TEST_RUNNER_* variables to the
+# test process without the prefix. The width variable is experimental in Swift Testing (a width of 1
+# means no parallel running), so if it stops working the tests just run in parallel again.
+export TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1
+
 summary=()
 failed=0
 echo "destination: $destination"
@@ -89,6 +95,10 @@ for package in "${packages[@]}"; do
   fi
   # The Swift Testing summary line, for example "Test run with 42 tests in 5 suites passed".
   detail="$(grep -E "Test run with [0-9]+ tests?" "$log" | tail -n 1 | sed 's/^[^T]*//')"
+  # A crash makes xcodebuild restart the run, and the restart can print "0 tests passed": never a pass.
+  if [[ $status -eq 0 ]] && grep -qE "Restarting after unexpected exit|Fatal error:" "$log"; then
+    status=1
+  fi
   if [[ $status -eq 0 ]]; then
     summary+=("passed   $package (${took}s) ${detail}")
   else

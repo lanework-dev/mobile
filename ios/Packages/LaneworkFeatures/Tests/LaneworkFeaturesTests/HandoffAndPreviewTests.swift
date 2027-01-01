@@ -120,10 +120,10 @@ struct HandoffAndPreviewTests {
 
     // MARK: Menus
 
-    @Test func tasksStayClosedUntilTheirMessageOpensThem() {
+    @Test func tasksStayClosedUntilTheirMessageOpensThem() throws {
         let turns = [turn("a", "Done", tools: [("Read", "a file")])]
         let rows = ChatLayout.rows(turns: turns, outgoing: [])
-        #expect(rows.count == 2)
+        try #require(rows.count == 2)
         #expect(rows[0].tasksID == "k-a")
         #expect(ChatLayout.visible(rows, revealed: []).count == 1)
         #expect(ChatLayout.visible(rows, revealed: ["k-a"]).count == 2)
